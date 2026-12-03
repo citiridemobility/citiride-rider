@@ -23,6 +23,23 @@ void main() {
       '/driving-to-destination',
     );
   });
+
+  test('cancelled ride statuses can never be restored as active', () {
+    expect(RideStatus.fromFirestore('cancelled'), RideStatus.cancelled);
+    expect(RideStatus.fromFirestore(' CANCELED '), RideStatus.cancelled);
+    expect(
+      routePathForRideStatus(RideStatus.cancelled),
+      '/select-ride',
+    );
+    expect(
+      shouldNavigateForStatus(
+        currentScreen: RideStatus.inProgress,
+        fromFirestore: RideStatus.cancelled,
+      ),
+      true,
+    );
+  });
+
   testWidgets('arriving routes to ride arrival then driving to destination', (
     WidgetTester tester,
   ) async {

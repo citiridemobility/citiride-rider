@@ -132,19 +132,20 @@ class _CitirideLiveRouteMapState extends State<CitirideLiveRouteMap>
         widget.vehicleHeading != oldWidget.vehicleHeading) {
       _animateVehicleTo(widget.vehiclePosition, widget.vehicleHeading);
     }
-    if (widget.route?.arrivalText != oldWidget.route?.arrivalText ||
-        widget.route?.pickupEtaText != oldWidget.route?.pickupEtaText ||
-        _pickupLabel(widget.route) != _pickupLabel(oldWidget.route) ||
-        _destinationLabel(widget.route) != _destinationLabel(oldWidget.route) ||
-        widget.showCars != oldWidget.showCars ||
-        widget.showPickupPulse != oldWidget.showPickupPulse ||
-        widget.vehicleProgress != oldWidget.vehicleProgress ||
-        widget.vehiclePosition != oldWidget.vehiclePosition ||
-        widget.vehicleHeading != oldWidget.vehicleHeading ||
+    final needsVehicleMarker =
+        widget.vehicleProgress != null ||
+        widget.vehiclePosition != null ||
+        (widget.showCars && widget.nearbyDrivers.isNotEmpty);
+    final previouslyNeededVehicleMarker =
+        oldWidget.vehicleProgress != null ||
+        oldWidget.vehiclePosition != null ||
+        (oldWidget.showCars && oldWidget.nearbyDrivers.isNotEmpty);
+
+    if (widget.showCars != oldWidget.showCars ||
         widget.vehicleMarkerAsset != oldWidget.vehicleMarkerAsset ||
         widget.vehicleMarkerWidth != oldWidget.vehicleMarkerWidth ||
         widget.vehicleMarkerHeight != oldWidget.vehicleMarkerHeight ||
-        (widget.route != null && oldWidget.route == null)) {
+        needsVehicleMarker != previouslyNeededVehicleMarker) {
       _loadMarkerIcons();
     }
 
@@ -407,6 +408,7 @@ class _CitirideLiveRouteMapState extends State<CitirideLiveRouteMap>
             label: pickupLabel,
             showPulse: widget.showPickupPulse,
             showStem: true,
+            isDestination: false,
           ),
         if (widget.showDestinationMarker &&
             useMapOverlays &&
@@ -420,6 +422,7 @@ class _CitirideLiveRouteMapState extends State<CitirideLiveRouteMap>
             // the rider is following the trip.
             showPulse: true,
             showStem: true,
+            isDestination: true,
           ),
         Positioned(
           left: 0,
@@ -446,12 +449,14 @@ class _RoutePointOverlay extends StatelessWidget {
     required this.label,
     required this.showPulse,
     required this.showStem,
+    required this.isDestination,
   });
 
   final Offset point;
   final String label;
   final bool showPulse;
   final bool showStem;
+  final bool isDestination;
 
   @override
   Widget build(BuildContext context) {
@@ -465,7 +470,13 @@ class _RoutePointOverlay extends StatelessWidget {
     return IgnorePointer(
       child: Stack(
         children: [
-          if (showPulse)
+          if (showPulse && isDestination)
+            Positioned(
+              left: point.dx - pulseSize / 2,
+              top: point.dy - 61,
+              child: const _RouteDestinationPulse(),
+            ),
+          if (showPulse && !isDestination)
             Positioned(
               left: point.dx - pulseSize / 2,
               top: point.dy - pulseSize / 2,
@@ -534,6 +545,123 @@ class _RoutePointOverlay extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A destination beacon matching the driver's embedded navigation marker.
+/// Unlike the generic pickup dot, its pin tip is the actual route endpoint.
+class _RouteDestinationPulse extends StatefulWidget {
+  const _RouteDestinationPulse();
+
+  @override
+  State<_RouteDestinationPulse> createState() => _RouteDestinationPulseState();
+}
+
+class _RouteDestinationPulseState extends State<_RouteDestinationPulse>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1450),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 72,
+      height: 64,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, child) {
+          final progress = Curves.easeOutCubic.transform(_controller.value);
+          return Stack(
+            alignment: Alignment.topCenter,
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                top: 0,
+                child: Opacity(
+                  opacity: (1 - progress) * 0.38,
+                  child: Transform.scale(
+                    scale: 0.58 + (progress * 0.72),
+                    child: Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: AppColors.citirideYellow,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 4,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: AppColors.citirideBlack,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.white, width: 3),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x33000000),
+                            blurRadius: 7,
+                            offset: Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.location_on,
+                        color: AppColors.white,
+                        size: 25,
+                      ),
+                    ),
+                    CustomPaint(
+                      size: const Size(16, 13),
+                      painter: const _DestinationMarkerTailPainter(),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _DestinationMarkerTailPainter extends CustomPainter {
+  const _DestinationMarkerTailPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width / 2, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = AppColors.citirideBlack);
+  }
+
+  @override
+  bool shouldRepaint(covariant _DestinationMarkerTailPainter oldDelegate) =>
+      false;
 }
 
 class _FallbackRouteMap extends StatelessWidget {
@@ -637,12 +765,8 @@ class _FallbackRouteMap extends StatelessWidget {
                 if (route != null && showDestinationMarker)
                   Positioned(
                     left: destinationDesign.dx - pulseSize / 2,
-                    top: destinationDesign.dy - pulseSize / 2,
-                    child: const CitirideLocationStatusPulse(
-                      size: pulseSize,
-                      iconSize: 44,
-                      semanticsLabel: 'Destination location',
-                    ),
+                    top: destinationDesign.dy - 61,
+                    child: const _RouteDestinationPulse(),
                   ),
               ],
             ),

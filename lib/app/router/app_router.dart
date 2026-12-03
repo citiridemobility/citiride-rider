@@ -564,6 +564,7 @@ abstract final class AppRouter {
             return CancelRideReasonScreen(
               rideType: state.uri.queryParameters['ride'] ?? 'regular',
               paymentMethod: state.uri.queryParameters['payment'] ?? 'cash',
+              rideId: state.uri.queryParameters['rideId'],
             );
           },
         ),

@@ -3,16 +3,19 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/app_colors.dart';
+import '../../ride/data/ride_repository.dart';
 
 class CancelRideReasonScreen extends StatefulWidget {
   const CancelRideReasonScreen({
     super.key,
     this.rideType = 'regular',
     this.paymentMethod = 'cash',
+    this.rideId,
   });
 
   final String rideType;
   final String paymentMethod;
+  final String? rideId;
 
   @override
   State<CancelRideReasonScreen> createState() => _CancelRideReasonScreenState();
@@ -31,6 +34,8 @@ class _CancelRideReasonScreenState extends State<CancelRideReasonScreen> {
   ];
 
   String? _selectedReason;
+  bool _isCancelling = false;
+  final _rideRepository = RideRepository();
 
   bool get _canCancel => _selectedReason != null;
 
@@ -43,8 +48,31 @@ class _CancelRideReasonScreenState extends State<CancelRideReasonScreen> {
     context.go('/arriving');
   }
 
-  void _cancelRide() {
-    if (!_canCancel) {
+  Future<void> _cancelRide() async {
+    if (!_canCancel || _isCancelling) {
+      return;
+    }
+
+    setState(() => _isCancelling = true);
+    final rideId = widget.rideId?.trim();
+    if (rideId != null && rideId.isNotEmpty) {
+      try {
+        await _rideRepository.cancelRide(rideId);
+      } on Object {
+        if (!mounted) {
+          return;
+        }
+        setState(() => _isCancelling = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Unable to cancel this ride. Please try again.'),
+          ),
+        );
+        return;
+      }
+    }
+
+    if (!mounted) {
       return;
     }
 
@@ -151,7 +179,9 @@ class _CancelRideReasonScreenState extends State<CancelRideReasonScreen> {
                         bottom: MediaQuery.paddingOf(context).bottom + 66,
                         child: FilledButton(
                           key: const ValueKey('cancel-reason-submit-button'),
-                          onPressed: _canCancel ? _cancelRide : null,
+                          onPressed: _canCancel && !_isCancelling
+                              ? _cancelRide
+                              : null,
                           style: ButtonStyle(
                             minimumSize: WidgetStateProperty.all(
                               const Size.fromHeight(50),
@@ -186,7 +216,9 @@ class _CancelRideReasonScreenState extends State<CancelRideReasonScreen> {
                               ),
                             ),
                           ),
-                          child: const Text('Cancel ride'),
+                          child: Text(
+                            _isCancelling ? 'Cancelling...' : 'Cancel ride',
+                          ),
                         ),
                       ),
                     ],

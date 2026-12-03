@@ -498,6 +498,7 @@ class _LookingForDriverScreenState extends State<LookingForDriverScreen> {
         destination: _destination,
         pickupLatLng: _pickupLatLng,
         destinationLatLng: _destinationLatLng,
+        rideId: _rideId,
       ),
     );
     context.go(selectRideUri.toString());
@@ -615,6 +616,7 @@ class _DriverFoundScreenState extends State<DriverFoundScreen> {
   LatLng? _destinationLatLng;
   late bool _showDestinationChangeNotice;
   Timer? _arrivingTimer;
+  final _rideRepository = RideRepository();
   bool _isCardExpanded = false;
   RideTripSession? _tripSession;
   StreamSubscription<RideTripSnapshot>? _tripSub;
@@ -862,6 +864,26 @@ class _DriverFoundScreenState extends State<DriverFoundScreen> {
     }
 
     _arrivingTimer?.cancel();
+    final rideId = widget.rideId?.trim();
+    if (rideId != null && rideId.isNotEmpty) {
+      try {
+        await _rideRepository.cancelRide(rideId);
+      } on Object {
+        if (!context.mounted) {
+          return;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Unable to cancel this ride. Please try again.'),
+          ),
+        );
+        return;
+      }
+    }
+    if (!context.mounted) {
+      return;
+    }
+
     final selectRideUri = Uri(
       path: '/select-ride',
       queryParameters: _rideFlowQueryParameters(
@@ -871,6 +893,7 @@ class _DriverFoundScreenState extends State<DriverFoundScreen> {
         destination: _destination,
         pickupLatLng: _pickupLatLng,
         destinationLatLng: _destinationLatLng,
+        rideId: widget.rideId,
       ),
     );
     context.go(selectRideUri.toString());
@@ -1272,6 +1295,7 @@ class _ArrivingScreenState extends State<ArrivingScreen> {
         destination: _destination,
         pickupLatLng: _pickupLatLng,
         destinationLatLng: _destinationLatLng,
+        rideId: widget.rideId,
       ),
     );
     context.go(reasonUri.toString());
@@ -3225,6 +3249,12 @@ class _DriverFlowMapState extends State<_DriverFlowMap> {
 
   @override
   Widget build(BuildContext context) {
+    // Once the trip is in progress the route starts at the driver's live
+    // position. Showing a pickup beacon there creates a second marker beside
+    // the car, so retain it only while matching or travelling to pickup.
+    final routeStartsAtDriver =
+        widget.driverLatLng != null && !widget.routeDriverToPickup;
+
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -3233,7 +3263,9 @@ class _DriverFlowMapState extends State<_DriverFlowMap> {
           routeSemanticsLabel: widget.routeSemanticsLabel,
           route: _route,
           showCars: widget.showNearbyCars && widget.driverLatLng == null,
-          showPickupPulse: true,
+          showPickupPulse: !routeStartsAtDriver,
+          showPickupMarker: !routeStartsAtDriver,
+          showDestinationMarker: true,
           vehicleProgress:
               widget.driverLatLng == null ? widget.vehicleProgress : null,
           vehiclePosition: widget.driverLatLng,

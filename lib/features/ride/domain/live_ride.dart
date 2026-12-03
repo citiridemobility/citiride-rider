@@ -61,7 +61,7 @@ enum RideStatus {
   }
 
   static RideStatus fromFirestore(String? value) {
-    return switch (value) {
+    return switch (value?.trim().toLowerCase()) {
       'requested' => RideStatus.requested,
       'accepted' => RideStatus.accepted,
       'arriving' => RideStatus.arriving,
@@ -70,6 +70,9 @@ enum RideStatus {
       'confirm_fare' => RideStatus.confirmFare,
       'completed' => RideStatus.completed,
       'cancelled' => RideStatus.cancelled,
+      // Accept the single-L spelling too so a cancellation created by an
+      // older client can never be restored as an active ride.
+      'canceled' => RideStatus.cancelled,
       _ => RideStatus.requested,
     };
   }
