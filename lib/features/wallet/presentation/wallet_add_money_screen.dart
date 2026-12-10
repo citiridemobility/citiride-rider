@@ -24,6 +24,7 @@ class _WalletAddMoneyScreenState extends State<WalletAddMoneyScreen> {
   bool _loading = true;
   bool _checkingPayment = false;
   bool _simulatingTest = false;
+  bool _regeneratingAccount = false;
   String? _error;
   CitirideWallet? _wallet;
 
@@ -174,6 +175,57 @@ class _WalletAddMoneyScreenState extends State<WalletAddMoneyScreen> {
     }
   }
 
+  Future<void> _regenerateFundingAccount() async {
+    if (_regeneratingAccount) return;
+    final profile = RiderProfileStore.instance.profile.value;
+    final email = profile.email.trim().toLowerCase();
+    final fullName = profile.fullName.trim();
+    final phone = profile.phoneNumber.trim();
+    if (email.isEmpty || fullName.split(RegExp(r'\s+')).length < 2 || phone.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Save your full name, email, and phone number in Personal Info first.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _regeneratingAccount = true);
+    try {
+      final wallet = await _walletClient.regenerateFundingAccount(
+        email: email,
+        fullName: fullName,
+        phone: phone,
+      );
+      if (!mounted) return;
+      setState(() {
+        _wallet = wallet;
+        _regeneratingAccount = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'A new funding account has been created with your profile name.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _regeneratingAccount = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error is CitirideWalletException
+                ? error.message
+                : 'Could not create a new funding account.',
+          ),
+        ),
+      );
+    }
+  }
+
   String _formatBalance(double value) {
     return '₦${value.toStringAsFixed(2).replaceAllMapped(
           RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
@@ -185,6 +237,7 @@ class _WalletAddMoneyScreenState extends State<WalletAddMoneyScreen> {
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final funding = _wallet?.fundingAccount;
+    final fundingAccountNeedsUpdate = funding?.requiresNameUpdate == true;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
@@ -269,7 +322,7 @@ class _WalletAddMoneyScreenState extends State<WalletAddMoneyScreen> {
                             Text(
                               _wallet?.testMode == true
                                   ? 'Test mode: do not transfer from your real bank app. Use Paystack’s Demo Bank to pay this virtual account, or tap Simulate test deposit below. Live mode credits after Paystack confirms the transfer.'
-                                  : 'Transfer to this account from your bank app. Your wallet updates automatically after Paystack confirms the payment.',
+                                  : 'Transfer only from a bank account in your own full name. Your wallet updates after Paystack confirms the payment.',
                               textAlign: TextAlign.center,
                               style: const TextStyle(
                                 color: Color(0xFF8F8F8F),
@@ -288,9 +341,36 @@ class _WalletAddMoneyScreenState extends State<WalletAddMoneyScreen> {
                               enabled: funding?.accountNumber.isNotEmpty ==
                                       true &&
                                   !_checkingPayment &&
-                                  !_simulatingTest,
+                                  !_simulatingTest &&
+                                  !fundingAccountNeedsUpdate,
                               onPressed: _onPaymentCompleted,
                             ),
+                            if (fundingAccountNeedsUpdate) ...[
+                              const SizedBox(height: 12),
+                              const Text(
+                                'This funding account was created with an old profile name. Replace it before sending a transfer.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Color(0xFFFF8A8A),
+                                  fontSize: 12,
+                                  height: 1.35,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _regeneratingAccount
+                                    ? null
+                                    : _regenerateFundingAccount,
+                                child: Text(
+                                  _regeneratingAccount
+                                      ? 'Creating account…'
+                                      : 'Replace funding account',
+                                  style: const TextStyle(
+                                    color: AppColors.citirideYellow,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
                             if (_wallet?.testMode == true) ...[
                               const SizedBox(height: 12),
                               TextButton(

@@ -1,14 +1,10 @@
 import express from 'express';
 
-import {
-  isTransferBank,
-  mapPaystackBank,
-} from '../paystack/bank-logos.js';
+import { isTransferBank, mapPaystackBank } from '../paystack/bank-logos.js';
 import {
   hasPaystack,
   isPaystackTestMode,
   listBanks,
-  resolveAccountNumber,
   verifyPaystackSignature,
 } from '../paystack/client.js';
 import {
@@ -21,6 +17,7 @@ import {
   payRideFare,
   regenerateFundingAccount,
   requeryWalletFunding,
+  resolveWalletBankAccountOwnership,
   requestWithdrawal,
   simulateTestDeposit,
 } from './ledger.js';
@@ -44,7 +41,9 @@ async function requireAuth(req, res) {
   const allowFallback =
     process.env.WALLET_ALLOW_USERID_FALLBACK === 'true' ||
     process.env.OTP_DEMO_MODE === 'true';
-  const userId = String(req.headers['x-user-id'] || req.body?.userId || '').trim();
+  const userId = String(
+    req.headers['x-user-id'] || req.body?.userId || '',
+  ).trim();
   if (allowFallback && userId) {
     return {
       uid: userId,
@@ -235,15 +234,10 @@ walletRouter.post('/bank/resolve', async (req, res) => {
       });
     }
 
-    const result = await resolveAccountNumber({ accountNumber, bankCode });
-    const accountName = String(result.data?.account_name || '').trim();
-    if (!accountName) {
-      return res.status(400).json({
-        error: 'resolve_failed',
-        message:
-          'Account name not found. Confirm the bank and 10-digit account number.',
-      });
-    }
+    const { accountName } = await resolveWalletBankAccountOwnership(auth.uid, {
+      accountNumber,
+      bankCode,
+    });
     return res.json({
       ok: true,
       accountNumber,
@@ -254,7 +248,7 @@ walletRouter.post('/bank/resolve', async (req, res) => {
     console.error('wallet bank resolve failed', error);
     const paystackMessage = String(error.message || '').trim();
     return res.status(400).json({
-      error: 'resolve_failed',
+      error: error.code || 'resolve_failed',
       message:
         paystackMessage ||
         'Unable to resolve account. Confirm bank and account number.',
@@ -421,7 +415,7 @@ walletRouter.post('/withdraw', async (req, res) => {
   } catch (error) {
     console.error('wallet withdraw failed', error);
     return res.status(400).json({
-      error: 'withdraw_failed',
+      error: error.code || 'withdraw_failed',
       message: error.message || 'Unable to start withdrawal',
     });
   }
@@ -436,7 +430,11 @@ export async function handlePaystackWebhook(req, res) {
     const signature = req.headers['x-paystack-signature'];
     const rawBody = Buffer.isBuffer(req.body)
       ? req.body
-      : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}));
+      : Buffer.from(
+          typeof req.body === 'string'
+            ? req.body
+            : JSON.stringify(req.body || {}),
+        );
 
     if (!verifyPaystackSignature(rawBody, signature)) {
       return res.status(401).json({ error: 'invalid_signature' });

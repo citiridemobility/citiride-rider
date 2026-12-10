@@ -23,17 +23,20 @@ class CitirideFundingAccount {
     required this.accountName,
     required this.accountNumber,
     required this.bankName,
+    this.requiresNameUpdate = false,
   });
 
   final String accountName;
   final String accountNumber;
   final String bankName;
+  final bool requiresNameUpdate;
 
   factory CitirideFundingAccount.fromJson(Map<String, dynamic>? json) {
     return CitirideFundingAccount(
       accountName: (json?['accountName'] as String?)?.trim() ?? '',
       accountNumber: (json?['accountNumber'] as String?)?.trim() ?? '',
       bankName: (json?['bankName'] as String?)?.trim() ?? '',
+      requiresNameUpdate: json?['requiresNameUpdate'] == true,
     );
   }
 }
@@ -210,6 +213,23 @@ class CitirideWalletClient {
 
   Future<CitirideWallet> requeryFunding() async {
     final body = await _post('/v1/wallet/funding/requery', {});
+    final walletJson = body['wallet'];
+    if (walletJson is! Map<String, dynamic>) {
+      throw const CitirideWalletException('Invalid wallet response');
+    }
+    return CitirideWallet.fromJson(walletJson);
+  }
+
+  Future<CitirideWallet> regenerateFundingAccount({
+    required String email,
+    required String fullName,
+    required String phone,
+  }) async {
+    final body = await _post('/v1/wallet/funding/regenerate', {
+      'email': email.trim().toLowerCase(),
+      'fullName': fullName.trim(),
+      'phone': phone.trim(),
+    });
     final walletJson = body['wallet'];
     if (walletJson is! Map<String, dynamic>) {
       throw const CitirideWalletException('Invalid wallet response');

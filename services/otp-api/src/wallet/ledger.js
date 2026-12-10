@@ -43,8 +43,56 @@ function splitName(fullName = '') {
   };
 }
 
+function nameWords(value = '') {
+  return String(value)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .sort();
+}
+
+/** Compare bank names without being sensitive to case, punctuation or order. */
+function sameLegalName(expected, actual) {
+  const expectedWords = nameWords(expected);
+  const actualWords = nameWords(actual);
+  return (
+    expectedWords.length >= 2 &&
+    expectedWords.length === actualWords.length &&
+    expectedWords.every((word, index) => word === actualWords[index])
+  );
+}
+
+/** Paystack recipient labels may include a merchant prefix before the user name. */
+function fundingAccountNameMatchesProfile(accountName, fullName) {
+  const profileWords = nameWords(fullName);
+  const accountWords = new Set(nameWords(accountName));
+  return (
+    profileWords.length >= 2 &&
+    profileWords.every((word) => accountWords.has(word))
+  );
+}
+
+function ownershipError(message, code = 'account_name_mismatch') {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
 function serializeWallet(doc) {
   const data = doc.data() || {};
+  const fundingAccount = data.fundingAccount
+    ? {
+        ...data.fundingAccount,
+        requiresNameUpdate: !fundingAccountNameMatchesProfile(
+          data.fundingAccount.accountName,
+          data.fullName,
+        ),
+      }
+    : null;
   return {
     userId: doc.id,
     walletType: data.walletType || 'rider',
@@ -52,7 +100,7 @@ function serializeWallet(doc) {
     pendingBalance: fromKobo(data.pendingBalanceKobo || 0),
     currency: data.currency || 'NGN',
     status: data.status || 'active',
-    fundingAccount: data.fundingAccount || null,
+    fundingAccount,
     paystackCustomerCode: data.paystackCustomerCode || null,
     paystackCustomerId: data.paystackCustomerId || null,
     testMode: isPaystackTestMode(),
@@ -66,11 +114,15 @@ function sleep(ms) {
 
 function isSuccessStatus(status) {
   const value = String(status || '').toLowerCase();
-  return !value || value === 'success' || value === 'successful' || value === 'paid';
+  return (
+    !value || value === 'success' || value === 'successful' || value === 'paid'
+  );
 }
 
 function channelOf(data = {}) {
-  return String(data?.authorization?.channel || data?.channel || '').toLowerCase();
+  return String(
+    data?.authorization?.channel || data?.channel || '',
+  ).toLowerCase();
 }
 
 function isBankCollectionChannel(channel) {
@@ -190,6 +242,17 @@ function receiverAccountNumber(txn) {
   ).trim();
 }
 
+function senderName(txn) {
+  const authorization = txn?.authorization || {};
+  return String(
+    authorization.sender_name ||
+      txn?.sender_name ||
+      txn?.payer_account_name ||
+      txn?.payer?.name ||
+      '',
+  ).trim();
+}
+
 function looksLikeWalletFunding(txn, accountNumber) {
   const channel = String(
     txn?.channel || txn?.authorization?.channel || '',
@@ -209,20 +272,24 @@ function looksLikeWalletFunding(txn, accountNumber) {
  * Credit successful Paystack charges that never arrived via webhook.
  */
 async function syncPaystackTopUps(userId, wallet) {
-  const { rows, customerId, customerCode } = await collectPaystackCharges(wallet);
+  const { rows, customerId, customerCode } =
+    await collectPaystackCharges(wallet);
   if (
     (customerId && customerId !== wallet.paystackCustomerId) ||
     (customerCode && customerCode !== wallet.paystackCustomerCode)
   ) {
     const db = getFirestore();
-    await db.collection(WALLETS).doc(userId).set(
-      {
-        ...(customerId ? { paystackCustomerId: customerId } : {}),
-        ...(customerCode ? { paystackCustomerCode: customerCode } : {}),
-        updatedAt: new Date(),
-      },
-      { merge: true },
-    );
+    await db
+      .collection(WALLETS)
+      .doc(userId)
+      .set(
+        {
+          ...(customerId ? { paystackCustomerId: customerId } : {}),
+          ...(customerCode ? { paystackCustomerCode: customerCode } : {}),
+          updatedAt: new Date(),
+        },
+        { merge: true },
+      );
   }
 
   let credited = 0;
@@ -246,7 +313,9 @@ async function syncPaystackTopUps(userId, wallet) {
 }
 
 async function collectPaystackCharges(wallet) {
-  const accountNumber = String(wallet.fundingAccount?.accountNumber || '').trim();
+  const accountNumber = String(
+    wallet.fundingAccount?.accountNumber || '',
+  ).trim();
   const dedicatedAccountId = wallet.fundingAccount?.dedicatedAccountId || null;
   let customerId = wallet.paystackCustomerId || null;
   let customerCode = String(wallet.paystackCustomerCode || '').trim() || null;
@@ -308,8 +377,9 @@ async function collectPaystackCharges(wallet) {
         ? [dvas.data]
         : [];
     const dva =
-      dvaRows.find((row) => String(row?.account_number || '') === accountNumber) ||
-      dvaRows[0];
+      dvaRows.find(
+        (row) => String(row?.account_number || '') === accountNumber,
+      ) || dvaRows[0];
     applyDva(dva);
   } catch (error) {
     console.warn('fetch dedicated accounts failed', error.message || error);
@@ -351,10 +421,15 @@ async function collectPaystackCharges(wallet) {
   }
 
   const results = await Promise.all(
-    queries.map((request) => request.catch((error) => {
-      console.warn('list Paystack transactions failed', error.message || error);
-      return { data: [] };
-    })),
+    queries.map((request) =>
+      request.catch((error) => {
+        console.warn(
+          'list Paystack transactions failed',
+          error.message || error,
+        );
+        return { data: [] };
+      }),
+    ),
   );
   for (const result of results) {
     addRows(result.data);
@@ -399,7 +474,9 @@ function isTestLedgerTxn(data) {
     data?.metadata?.simulated === true ||
     data?.metadata?.channel === 'test_credit' ||
     String(data?.providerReference || '').startsWith('test_') ||
-    String(data?.title || '').toLowerCase().includes('test wallet')
+    String(data?.title || '')
+      .toLowerCase()
+      .includes('test wallet')
   );
 }
 
@@ -425,10 +502,7 @@ async function alignWalletLedgerMode(ref, snap) {
   const assignedMs = Date.parse(data.fundingAccount?.assignedAt || '') || 0;
   const liveFunding = storedFundingMode(data.fundingAccount) === 'live';
 
-  const txnSnap = await db
-    .collection(TXNS)
-    .where('userId', '==', userId)
-    .get();
+  const txnSnap = await db.collection(TXNS).where('userId', '==', userId).get();
 
   let liveNetKobo = 0;
   const staleRefs = [];
@@ -461,7 +535,8 @@ async function alignWalletLedgerMode(ref, snap) {
 
   await ref.set(
     {
-      availableBalanceKobo: current === 'live' ? nextBalanceKobo : currentAvailable,
+      availableBalanceKobo:
+        current === 'live' ? nextBalanceKobo : currentAvailable,
       pendingBalanceKobo: current === 'live' ? 0 : data.pendingBalanceKobo || 0,
       paystackLedgerMode: current,
       updatedAt: now,
@@ -486,7 +561,9 @@ async function alignWalletLedgerMode(ref, snap) {
  */
 export async function simulateTestDeposit(userId, amountNaira = 1000) {
   if (!isPaystackTestMode()) {
-    throw new Error('Test deposits are only available with a Paystack test secret key.');
+    throw new Error(
+      'Test deposits are only available with a Paystack test secret key.',
+    );
   }
 
   const amountKobo = toKobo(amountNaira);
@@ -554,9 +631,15 @@ export async function ensureFundingAccount(userId, profile = {}) {
   }
 
   const suppliedFullName = String(profile.fullName || '').trim();
-  const { firstName, lastName } = splitName(
-    suppliedFullName || wallet.fullName || email.split('@')[0],
-  );
+  const legalFullName =
+    suppliedFullName || String(wallet.fullName || '').trim();
+  if (nameWords(legalFullName).length < 2) {
+    throw ownershipError(
+      'Save your first and last name in your profile before creating a funding account.',
+      'profile_name_required',
+    );
+  }
+  const { firstName, lastName } = splitName(legalFullName);
   const phone = profile.phone || wallet.phone || undefined;
 
   if (!fundingAccountNeedsAssignment(wallet)) {
@@ -588,7 +671,10 @@ export async function ensureFundingAccount(userId, profile = {}) {
       } catch (error) {
         // A validated Paystack customer may reject a name change. The DVA
         // remains usable and we still retain the profile locally.
-        console.warn('Paystack customer profile refresh failed', error.message || error);
+        console.warn(
+          'Paystack customer profile refresh failed',
+          error.message || error,
+        );
       }
     }
 
@@ -600,20 +686,25 @@ export async function ensureFundingAccount(userId, profile = {}) {
         const account = dedicated.data || {};
         fundingAccount = {
           ...fundingAccount,
-          accountName: account.account_name || fundingAccount.accountName || null,
-          accountNumber: account.account_number || fundingAccount.accountNumber || null,
+          accountName:
+            account.account_name || fundingAccount.accountName || null,
+          accountNumber:
+            account.account_number || fundingAccount.accountNumber || null,
           bankName: account.bank?.name || fundingAccount.bankName || null,
           bankSlug: account.bank?.slug || fundingAccount.bankSlug || null,
         };
       } catch (error) {
-        console.warn('Dedicated account refresh failed', error.message || error);
+        console.warn(
+          'Dedicated account refresh failed',
+          error.message || error,
+        );
       }
     }
 
     await ref.set(
       {
         email,
-        fullName: suppliedFullName || wallet.fullName || null,
+        fullName: legalFullName,
         phone: phone || null,
         ...(customerCode ? { paystackCustomerCode: customerCode } : {}),
         ...(customerId ? { paystackCustomerId: customerId } : {}),
@@ -655,12 +746,13 @@ export async function ensureFundingAccount(userId, profile = {}) {
   };
 
   const switchingToLive =
-    paystackMode() === 'live' && storedFundingMode(wallet.fundingAccount) !== 'live';
+    paystackMode() === 'live' &&
+    storedFundingMode(wallet.fundingAccount) !== 'live';
 
   await ref.set(
     {
       email,
-      fullName: profile.fullName || `${firstName} ${lastName}`.trim(),
+      fullName: legalFullName,
       phone: phone || null,
       paystackCustomerCode: customerCode,
       paystackCustomerId: customer.id || null,
@@ -699,10 +791,20 @@ export async function regenerateFundingAccount(userId, profile = {}) {
     throw new Error('Email is required to regenerate a funding account');
   }
   if (!fullName) {
-    throw new Error('Save your full name in your profile before regenerating the account');
+    throw new Error(
+      'Save your full name in your profile before regenerating the account',
+    );
+  }
+  if (nameWords(fullName).length < 2) {
+    throw ownershipError(
+      'Save your first and last name in your profile before regenerating the account.',
+      'profile_name_required',
+    );
   }
   if (!phone) {
-    throw new Error('Save your phone number in your profile before regenerating the account');
+    throw new Error(
+      'Save your phone number in your profile before regenerating the account',
+    );
   }
 
   const { firstName, lastName } = splitName(fullName);
@@ -716,7 +818,7 @@ export async function regenerateFundingAccount(userId, profile = {}) {
       ).data;
     }
   } catch {
-    customer = (await ensureCustomer({ email, firstName, lastName, phone }));
+    customer = await ensureCustomer({ email, firstName, lastName, phone });
   }
 
   const customerCode = customer?.customer_code || customer?.id;
@@ -735,7 +837,10 @@ export async function regenerateFundingAccount(userId, profile = {}) {
       );
       previousDvaId = account?.id || null;
     } catch (error) {
-      console.warn('Existing dedicated account lookup failed', error.message || error);
+      console.warn(
+        'Existing dedicated account lookup failed',
+        error.message || error,
+      );
     }
   }
 
@@ -798,9 +903,7 @@ export async function listTransactions(
   }
 
   const db = getFirestore();
-  let transactionsQuery = db
-    .collection(TXNS)
-    .where('userId', '==', userId);
+  let transactionsQuery = db.collection(TXNS).where('userId', '==', userId);
   if (createdOnOrAfter instanceof Date) {
     transactionsQuery = transactionsQuery.where(
       'createdAt',
@@ -839,6 +942,44 @@ export async function listTransactions(
     .map(({ _sort, _hide, ...rest }) => rest);
 }
 
+/**
+ * Resolve a payout account and ensure it belongs to the wallet owner. This is
+ * deliberately enforced on the API, rather than trusting a name supplied by
+ * either mobile app.
+ */
+export async function resolveWalletBankAccountOwnership(
+  userId,
+  { accountNumber, bankCode },
+) {
+  const db = getFirestore();
+  const walletSnap = await db.collection(WALLETS).doc(userId).get();
+  const legalName = String(walletSnap.data()?.fullName || '').trim();
+
+  if (nameWords(legalName).length < 2) {
+    throw ownershipError(
+      'Save the full legal name on your CitiRide profile before adding a bank account.',
+      'profile_name_required',
+    );
+  }
+
+  const resolved = await resolveAccountNumber({ accountNumber, bankCode });
+  const accountName = String(resolved.data?.account_name || '').trim();
+  if (!accountName) {
+    throw ownershipError(
+      'Account name not found. Confirm the bank and 10-digit account number.',
+      'resolve_failed',
+    );
+  }
+
+  if (!sameLegalName(legalName, accountName)) {
+    throw ownershipError(
+      'This bank account name does not match your CitiRide wallet profile. Withdrawals are only allowed to your own verified account.',
+    );
+  }
+
+  return { accountName, legalName };
+}
+
 async function creditWalletTx({
   userId,
   amountKobo,
@@ -871,10 +1012,14 @@ async function creditWalletTx({
     const after = before + amountKobo;
     const now = new Date();
 
-    tx.set(walletRef, {
-      availableBalanceKobo: after,
-      updatedAt: now,
-    }, { merge: true });
+    tx.set(
+      walletRef,
+      {
+        availableBalanceKobo: after,
+        updatedAt: now,
+      },
+      { merge: true },
+    );
 
     tx.set(txnRef, {
       walletId: userId,
@@ -902,7 +1047,52 @@ async function creditWalletTx({
   });
 }
 
-export async function handleChargeSuccess(eventData, { userId: knownUserId } = {}) {
+async function recordRejectedFundingTx({
+  userId,
+  amountKobo,
+  reference,
+  providerReference,
+  reason,
+  sender,
+}) {
+  const db = getFirestore();
+  const txnRef = db.collection(TXNS).doc(reference);
+  const eventRef = db.collection(PROCESSED).doc(`rejected_credit_${reference}`);
+  await db.runTransaction(async (tx) => {
+    if ((await tx.get(eventRef)).exists) return;
+    // Never rewrite a ledger entry that was already credited before this
+    // validation rule was introduced or before a webhook retry.
+    if ((await tx.get(txnRef)).exists) return;
+    const now = new Date();
+    tx.set(
+      txnRef,
+      {
+        walletId: userId,
+        userId,
+        reference,
+        type: 'top_up',
+        title: 'Wallet Top Up Rejected',
+        amountKobo,
+        status: 'failed',
+        provider: 'paystack',
+        providerReference: providerReference || null,
+        metadata: {
+          reason,
+          senderName: sender || null,
+        },
+        createdAt: now,
+        updatedAt: now,
+      },
+      { merge: true },
+    );
+    tx.set(eventRef, { reference, userId, createdAt: now });
+  });
+}
+
+export async function handleChargeSuccess(
+  eventData,
+  { userId: knownUserId } = {},
+) {
   const data = eventData?.data || eventData || {};
   const reference = String(data.reference || '').trim();
   const amountKobo = Number(data.amount || 0);
@@ -923,7 +1113,11 @@ export async function handleChargeSuccess(eventData, { userId: knownUserId } = {
     if (!knownUserId) {
       return { ok: false, reason: 'unverified' };
     }
-    console.warn('Paystack verify skipped for known wallet top-up', reference, error.message || error);
+    console.warn(
+      'Paystack verify skipped for known wallet top-up',
+      reference,
+      error.message || error,
+    );
   }
 
   const channel = String(
@@ -942,11 +1136,7 @@ export async function handleChargeSuccess(eventData, { userId: knownUserId } = {
     data.customer?.customer_code ||
     null;
   const customerId = verifiedData.customer?.id || data.customer?.id || null;
-  const email = (
-    verifiedData.customer?.email ||
-    data.customer?.email ||
-    ''
-  )
+  const email = (verifiedData.customer?.email || data.customer?.email || '')
     .trim()
     .toLowerCase();
 
@@ -1011,6 +1201,33 @@ export async function handleChargeSuccess(eventData, { userId: knownUserId } = {
     return { ok: false, reason: 'wallet_not_found' };
   }
 
+  // DVA charge.success events contain the originating account holder in
+  // `authorization.sender_name`. Never credit a wallet from a different
+  // person's bank account; this prevents third-party top-ups as well as
+  // making the ownership rule auditable in the ledger.
+  if (isBankCollectionChannel(channel)) {
+    const walletSnap = await db.collection(WALLETS).doc(userId).get();
+    const legalName = String(walletSnap.data()?.fullName || '').trim();
+    const payerName = senderName(verifiedData) || senderName(data);
+    const reason = !payerName
+      ? 'Payer account name was unavailable for this transfer.'
+      : !sameLegalName(legalName, payerName)
+        ? 'The sending bank account name does not match the wallet profile.'
+        : null;
+
+    if (reason) {
+      await recordRejectedFundingTx({
+        userId,
+        amountKobo: creditKobo,
+        reference,
+        providerReference: String(verifiedData.id || data.id || ''),
+        reason,
+        sender: payerName,
+      });
+      return { ok: false, reason: 'third_party_funding_rejected' };
+    }
+  }
+
   await creditWalletTx({
     userId,
     amountKobo: creditKobo,
@@ -1021,6 +1238,7 @@ export async function handleChargeSuccess(eventData, { userId: knownUserId } = {
       channel,
       paidAt: verifiedData.paid_at || data.paid_at || null,
       authorization: data.authorization || null,
+      senderName: senderName(verifiedData) || senderName(data) || null,
       grossKobo: Number(verifiedData.amount || amountKobo),
       feesKobo: Number(verifiedData.fees || 0),
     },
@@ -1071,12 +1289,13 @@ export async function requestWithdrawal({
     throw new Error('Minimum withdrawal is ₦100');
   }
 
-  const resolved = await resolveAccountNumber({
-    accountNumber,
-    bankCode,
-  });
-  const resolvedName =
-    resolved.data?.account_name || accountName || 'CitiRide Rider';
+  const { accountName: resolvedName } = await resolveWalletBankAccountOwnership(
+    userId,
+    {
+      accountNumber,
+      bankCode,
+    },
+  );
 
   const recipient = await createTransferRecipient({
     name: resolvedName,
@@ -1108,7 +1327,10 @@ export async function requestWithdrawal({
       fetchTransferFeeKobo(amountKobo, 'NGN'),
     ]);
   } catch (error) {
-    console.warn('Paystack payout balance lookup failed', error.message || error);
+    console.warn(
+      'Paystack payout balance lookup failed',
+      error.message || error,
+    );
   }
 
   const payoutKobo = amountKobo;
@@ -1124,10 +1346,7 @@ export async function requestWithdrawal({
   }
 
   const requiredPayoutKobo = debitKobo;
-  if (
-    paystackBalanceKobo != null &&
-    paystackBalanceKobo < requiredPayoutKobo
-  ) {
+  if (paystackBalanceKobo != null && paystackBalanceKobo < requiredPayoutKobo) {
     console.warn('wallet withdraw blocked: Paystack payout balance', {
       userId,
       amountKobo: payoutKobo,
@@ -1222,7 +1441,8 @@ export async function requestWithdrawal({
     });
 
     const paystackStatus = String(transfer.data?.status || '').toLowerCase();
-    const settledNow = transferEventNameFromStatus(paystackStatus) === 'transfer.success';
+    const settledNow =
+      transferEventNameFromStatus(paystackStatus) === 'transfer.success';
     const now = new Date();
 
     await withdrawalRef.set(
@@ -1237,7 +1457,9 @@ export async function requestWithdrawal({
     await txnRef.set(
       {
         status: 'processing',
-        providerReference: String(transfer.data?.transfer_code || transfer.data?.id || ''),
+        providerReference: String(
+          transfer.data?.transfer_code || transfer.data?.id || '',
+        ),
         updatedAt: now,
       },
       { merge: true },
@@ -1249,7 +1471,11 @@ export async function requestWithdrawal({
           data: { ...transfer.data, reference, status: 'success' },
         });
       } catch (error) {
-        console.warn('transfer success settle failed', reference, error.message || error);
+        console.warn(
+          'transfer success settle failed',
+          reference,
+          error.message || error,
+        );
       }
     }
 
@@ -1364,7 +1590,9 @@ export async function handleTransferEvent(eventName, eventData) {
   const db = getFirestore();
   const withdrawalRef = db.collection(WITHDRAWALS).doc(reference);
   const txnRef = db.collection(TXNS).doc(reference);
-  const eventRef = db.collection(PROCESSED).doc(`transfer_${eventName}_${reference}`);
+  const eventRef = db
+    .collection(PROCESSED)
+    .doc(`transfer_${eventName}_${reference}`);
 
   const mapped = transferEventNameFromStatus(
     eventName === 'transfer.success' ||
@@ -1375,7 +1603,8 @@ export async function handleTransferEvent(eventName, eventData) {
   );
   const success = mapped === 'transfer.success';
   const failed = mapped === 'transfer.failed' || mapped === 'transfer.reversed';
-  const reversed = mapped === 'transfer.reversed' || eventName === 'transfer.reversed';
+  const reversed =
+    mapped === 'transfer.reversed' || eventName === 'transfer.reversed';
 
   if (!success && !failed) {
     return { ok: false, reason: 'ignored_status' };
@@ -1397,9 +1626,7 @@ export async function handleTransferEvent(eventName, eventData) {
     );
     const payoutKobo = Number(withdrawal.amountKobo || 0);
     const feeKobo = Number(withdrawal.feeKobo || 0);
-    const debitKobo = Number(
-      withdrawal.debitKobo || payoutKobo + feeKobo,
-    );
+    const debitKobo = Number(withdrawal.debitKobo || payoutKobo + feeKobo);
     const userId = withdrawal.userId;
     const walletRef = db.collection(WALLETS).doc(userId);
     const walletSnap = await tx.get(walletRef);
@@ -1411,16 +1638,13 @@ export async function handleTransferEvent(eventName, eventData) {
         withdrawalRef,
         {
           status: 'successful',
-          paystackTransferCode: data.transfer_code || withdrawal.paystackTransferCode,
+          paystackTransferCode:
+            data.transfer_code || withdrawal.paystackTransferCode,
           updatedAt: now,
         },
         { merge: true },
       );
-      tx.set(
-        txnRef,
-        { status: 'successful', updatedAt: now },
-        { merge: true },
-      );
+      tx.set(txnRef, { status: 'successful', updatedAt: now }, { merge: true });
       if (!alreadyDone) {
         tx.set(
           walletRef,
@@ -1584,7 +1808,8 @@ export async function payRideFare({ riderId, rideId }) {
     return ridePayResult(ride, { alreadyPaid: true, wallet });
   }
 
-  const { fareKobo, commissionKobo, driverKobo, percent } = fareSplitForRide(ride);
+  const { fareKobo, commissionKobo, driverKobo, percent } =
+    fareSplitForRide(ride);
   const amountNaira = fromKobo(fareKobo);
   const commissionNaira = fromKobo(commissionKobo);
   const driverNaira = fromKobo(driverKobo);
@@ -1792,7 +2017,9 @@ export async function confirmRideCashPayment({ riderId, rideId }) {
 
   const method = String(ride.paymentMethod || 'cash').toLowerCase();
   if (method !== 'cash') {
-    throw new Error('This trip is set to wallet. Pay from your CitiRide wallet.');
+    throw new Error(
+      'This trip is set to wallet. Pay from your CitiRide wallet.',
+    );
   }
 
   if (String(ride.paymentStatus || '') === 'paid') {
@@ -1800,7 +2027,8 @@ export async function confirmRideCashPayment({ riderId, rideId }) {
     return ridePayResult(ride, { alreadyPaid: true });
   }
 
-  const { fareKobo, commissionKobo, driverKobo, percent } = fareSplitForRide(ride);
+  const { fareKobo, commissionKobo, driverKobo, percent } =
+    fareSplitForRide(ride);
   const amountNaira = fromKobo(fareKobo);
   const commissionNaira = fromKobo(commissionKobo);
   const driverNaira = fromKobo(driverKobo);
