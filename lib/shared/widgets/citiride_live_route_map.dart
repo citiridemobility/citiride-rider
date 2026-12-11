@@ -822,7 +822,10 @@ double _vehicleRotation(double heading) {
   if (heading.isNaN || heading < 0) {
     return 0;
   }
-  return heading % 360;
+  // The PNG artwork points 26° to the right of its bitmap's top edge.
+  // Google Maps rotates clockwise from north, so correcting the artwork here
+  // keeps the car parallel to the route instead of visibly bent beside it.
+  return (heading - 26 + 360) % 360;
 }
 
 _RoutePolylinePoint _pointAlongPolyline(List<LatLng> points, double progress) {

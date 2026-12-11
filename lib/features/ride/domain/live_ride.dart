@@ -347,21 +347,27 @@ class DriverProfileSummary {
     final vehicleDetails = asStringKeyedMap(data['vehicleDetails']);
     final vehicleInfo = asStringKeyedMap(data['vehicleInfo']);
     final personalInfo = asStringKeyedMap(data['personalInfo']);
+    final vehicle = asStringKeyedMap(data['vehicle']);
+    final registration = asStringKeyedMap(data['registration']);
+    final registrationVehicleDetails =
+        asStringKeyedMap(registration?['vehicleDetails']);
+    final profile = asStringKeyedMap(data['profile']);
+    final profileVehicleDetails = asStringKeyedMap(profile?['vehicleDetails']);
 
-    String? firstNonEmpty(List<String?> values) {
+    String? firstNonEmpty(Iterable<Object?> values) {
       for (final value in values) {
-        final clean = value?.trim();
-        if (clean != null && clean.isNotEmpty) {
+        final clean = value is String ? value.trim() : '';
+        if (clean.isNotEmpty) {
           return clean;
         }
       }
       return null;
     }
 
-    String? firstHttpUrl(List<String?> values) {
+    String? firstHttpUrl(Iterable<Object?> values) {
       for (final value in values) {
-        final clean = value?.trim();
-        if (clean != null &&
+        final clean = value is String ? value.trim() : '';
+        if (clean.isNotEmpty &&
             (clean.startsWith('http://') || clean.startsWith('https://'))) {
           return clean;
         }
@@ -372,34 +378,54 @@ class DriverProfileSummary {
     return DriverProfileSummary(
       driverId: id,
       displayName: firstNonEmpty([
-        data['displayName'] as String?,
-        data['name'] as String?,
-        personalInfo?['fullName'] as String?,
-        personalInfo?['name'] as String?,
+        data['displayName'],
+        data['name'],
+        personalInfo?['fullName'],
+        personalInfo?['name'],
+        profile?['displayName'],
+        profile?['name'],
       ]),
       photoUri: firstHttpUrl([
-        data['photoUri'] as String?,
-        data['photoURL'] as String?,
-        data['profilePhoto'] as String?,
-        personalInfo?['photoUri'] as String?,
+        data['photoUri'],
+        data['photoURL'],
+        data['profilePhoto'],
+        personalInfo?['photoUri'],
+        profile?['photoUri'],
       ]),
       vehicleLabel: firstNonEmpty([
-        data['vehicleMakeModel'] as String?,
-        data['vehicleModel'] as String?,
-        vehicleDetails?['vehicleMakeModel'] as String?,
-        vehicleDetails?['makeModel'] as String?,
-        vehicleInfo?['vehicleMakeModel'] as String?,
-        vehicleInfo?['makeModel'] as String?,
-        data['vehicle'] as String?,
+        data['driverVehicle'],
+        data['vehicleMakeModel'],
+        data['vehicleModel'],
+        vehicleDetails?['vehicleMakeModel'],
+        vehicleDetails?['makeModel'],
+        vehicleDetails?['model'],
+        vehicleInfo?['vehicleMakeModel'],
+        vehicleInfo?['makeModel'],
+        vehicleInfo?['model'],
+        vehicle?['vehicleMakeModel'],
+        vehicle?['makeModel'],
+        vehicle?['model'],
+        registrationVehicleDetails?['vehicleMakeModel'],
+        registrationVehicleDetails?['makeModel'],
+        profileVehicleDetails?['vehicleMakeModel'],
+        profileVehicleDetails?['makeModel'],
+        data['vehicle'],
       ]),
       plateNumber: firstNonEmpty([
-        data['vehiclePlateNumber'] as String?,
-        data['vehiclePlate'] as String?,
-        vehicleDetails?['vehiclePlateNumber'] as String?,
-        vehicleDetails?['plateNumber'] as String?,
-        vehicleInfo?['vehiclePlateNumber'] as String?,
-        vehicleInfo?['plateNumber'] as String?,
-        data['plateNumber'] as String?,
+        data['driverPlate'],
+        data['vehiclePlateNumber'],
+        data['vehiclePlate'],
+        vehicleDetails?['vehiclePlateNumber'],
+        vehicleDetails?['plateNumber'],
+        vehicleInfo?['vehiclePlateNumber'],
+        vehicleInfo?['plateNumber'],
+        vehicle?['vehiclePlateNumber'],
+        vehicle?['plateNumber'],
+        registrationVehicleDetails?['vehiclePlateNumber'],
+        registrationVehicleDetails?['plateNumber'],
+        profileVehicleDetails?['vehiclePlateNumber'],
+        profileVehicleDetails?['plateNumber'],
+        data['plateNumber'],
       ]),
     );
   }
