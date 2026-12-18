@@ -39,6 +39,50 @@ class CitirideRoute {
     );
   }
 
+  /// Returns the bearing of the route segment nearest to [position].
+  ///
+  /// A null result means the position is too far from the route to use its
+  /// bearing reliably; callers can then fall back to the device heading.
+  double? headingAt(LatLng position) {
+    if (points.length < 2) return null;
+
+    const maxDistanceMeters = 75.0;
+    const latitudeScale = 111320.0;
+    final longitudeScale =
+        latitudeScale * math.cos(_degreesToRadians(position.latitude));
+    var closestDistanceSquared = double.infinity;
+    double? closestHeading;
+
+    for (var i = 0; i < points.length - 1; i += 1) {
+      final start = points[i];
+      final end = points[i + 1];
+      final startX = (start.longitude - position.longitude) * longitudeScale;
+      final startY = (start.latitude - position.latitude) * latitudeScale;
+      final deltaX = (end.longitude - start.longitude) * longitudeScale;
+      final deltaY = (end.latitude - start.latitude) * latitudeScale;
+      final segmentLengthSquared = deltaX * deltaX + deltaY * deltaY;
+      if (segmentLengthSquared <= 0) continue;
+
+      final projection =
+          (-(startX * deltaX + startY * deltaY) / segmentLengthSquared).clamp(
+            0.0,
+            1.0,
+          );
+      final nearestX = startX + projection * deltaX;
+      final nearestY = startY + projection * deltaY;
+      final distanceSquared = nearestX * nearestX + nearestY * nearestY;
+      if (distanceSquared < closestDistanceSquared) {
+        closestDistanceSquared = distanceSquared;
+        closestHeading = _bearingDegrees(start, end);
+      }
+    }
+
+    if (closestDistanceSquared > maxDistanceMeters * maxDistanceMeters) {
+      return null;
+    }
+    return closestHeading;
+  }
+
   LatLng get center {
     final bounds = latLngBounds;
     return LatLng(
@@ -146,6 +190,17 @@ class CitirideRoute {
             math.sin(deltaLng / 2);
     final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
     return earthRadiusMeters * c;
+  }
+
+  static double _bearingDegrees(LatLng start, LatLng end) {
+    final startLat = _degreesToRadians(start.latitude);
+    final endLat = _degreesToRadians(end.latitude);
+    final deltaLng = _degreesToRadians(end.longitude - start.longitude);
+    final y = math.sin(deltaLng) * math.cos(endLat);
+    final x =
+        math.cos(startLat) * math.sin(endLat) -
+        math.sin(startLat) * math.cos(endLat) * math.cos(deltaLng);
+    return (math.atan2(y, x) * 180 / math.pi + 360) % 360;
   }
 
   static double _degreesToRadians(double degrees) => degrees * math.pi / 180;

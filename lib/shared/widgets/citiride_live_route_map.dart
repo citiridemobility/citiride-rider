@@ -30,7 +30,7 @@ class CitirideLiveRouteMap extends StatefulWidget {
     this.vehicleProgress,
     this.vehiclePosition,
     this.vehicleHeading,
-    this.vehicleMarkerAsset = 'assets/images/car_top_down.svg',
+    this.vehicleMarkerAsset = 'assets/images/car.png',
     this.vehicleMarkerWidth = 44,
     this.vehicleMarkerHeight = 54,
     this.cameraBoundsPadding = 104,
@@ -306,6 +306,10 @@ class _CitirideLiveRouteMapState extends State<CitirideLiveRouteMap>
   @override
   Widget build(BuildContext context) {
     final route = widget.route;
+    final markerPosition = _displayVehiclePosition;
+    final markerHeading = markerPosition == null
+        ? null
+        : route?.headingAt(markerPosition) ?? _displayVehicleHeading ?? 0;
     final pickupLabel = _pickupLabel(route);
     final destinationLabel = _destinationLabel(route);
     // Screen-projected overlays need a live GoogleMap controller (mobile + web).
@@ -360,14 +364,14 @@ class _CitirideLiveRouteMapState extends State<CitirideLiveRouteMap>
               padding: widget.mapPadding,
               onMapCreated: _handleMapCreated,
               markers: {
-                if (icons != null && _displayVehiclePosition != null)
+                if (icons != null && markerPosition != null)
                   Marker(
                     markerId: const MarkerId('citiride-route-vehicle'),
-                    position: _displayVehiclePosition!,
+                    position: markerPosition,
                     icon: icons.vehicle,
                     anchor: const Offset(0.5, 0.5),
                     flat: true,
-                    rotation: _vehicleRotation(_displayVehicleHeading ?? 0),
+                    rotation: _vehicleRotation(markerHeading ?? 0),
                     zIndexInt: 5,
                   ),
                 if (route != null && icons != null) ...{
@@ -820,7 +824,8 @@ double _vehicleRotation(double heading) {
   if (heading.isNaN || heading < 0) {
     return 0;
   }
-  return heading % 360;
+  // The original car artwork sits 26° clockwise from north.
+  return (heading - 26 + 360) % 360;
 }
 
 _RoutePolylinePoint _pointAlongPolyline(List<LatLng> points, double progress) {
@@ -1179,6 +1184,7 @@ class _RouteMarkerIcons {
         final recorder = ui.PictureRecorder();
         final canvas = Canvas(recorder);
         canvas.translate(squarePx / 2, squarePx / 2);
+        canvas.rotate(-math.pi / 2);
         canvas.drawImageRect(
           car,
           Rect.fromLTWH(

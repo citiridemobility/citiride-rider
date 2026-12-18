@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:citiride/core/location/citiride_route.dart';
 import 'package:citiride/features/ride/domain/live_ride.dart';
 import 'package:citiride/shared/widgets/citiride_google_map.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,4 +43,24 @@ void main() {
       points,
     );
   });
+
+  test(
+    'route heading follows the nearest segment and rejects distant points',
+    () {
+      final route = CitirideRoute(
+        origin: const LatLng(0, 0),
+        destination: const LatLng(0.001, 0.001),
+        points: const [LatLng(0, 0), LatLng(0, 0.001), LatLng(0.001, 0.001)],
+        distanceMeters: 222,
+        duration: const Duration(minutes: 1),
+      );
+
+      expect(
+        (route.headingAt(const LatLng(0.00005, 0.0005))! - 90).abs() < 0.1,
+        true,
+      );
+      expect(route.headingAt(const LatLng(0.0005, 0.00105))!.abs() < 0.1, true);
+      expect(route.headingAt(const LatLng(0.01, 0)), null);
+    },
+  );
 }
