@@ -30,7 +30,7 @@ class CitirideLiveRouteMap extends StatefulWidget {
     this.vehicleProgress,
     this.vehiclePosition,
     this.vehicleHeading,
-    this.vehicleMarkerAsset = 'assets/images/car.png',
+    this.vehicleMarkerAsset = 'assets/images/car_top_down.svg',
     this.vehicleMarkerWidth = 44,
     this.vehicleMarkerHeight = 54,
     this.cameraBoundsPadding = 104,
@@ -816,16 +816,11 @@ Set<Marker> _realNearbyVehicleMarkers(
   };
 }
 
-/// The shared car PNG is painted 26° to the right of north. Correct the
-/// artwork before applying Maps' clockwise-from-north location heading.
 double _vehicleRotation(double heading) {
   if (heading.isNaN || heading < 0) {
     return 0;
   }
-  // The PNG artwork points 26° to the right of its bitmap's top edge.
-  // Google Maps rotates clockwise from north, so correcting the artwork here
-  // keeps the car parallel to the route instead of visibly bent beside it.
-  return (heading - 26 + 360) % 360;
+  return heading % 360;
 }
 
 _RoutePolylinePoint _pointAlongPolyline(List<LatLng> points, double progress) {
@@ -1184,9 +1179,6 @@ class _RouteMarkerIcons {
         final recorder = ui.PictureRecorder();
         final canvas = Canvas(recorder);
         canvas.translate(squarePx / 2, squarePx / 2);
-        // The supplied PNG points 26° to the right of north. Normalise the
-        // bitmap once, then marker rotations can use true GPS headings.
-        canvas.rotate(-26 * math.pi / 180);
         canvas.drawImageRect(
           car,
           Rect.fromLTWH(
@@ -1225,27 +1217,24 @@ class _RouteMarkerIcons {
         SvgStringLoader(normalizedSvg),
         null,
       );
-      final landscape = await pictureInfo.picture.toImage(
+      final car = await pictureInfo.picture.toImage(
         (width * 3).round(),
         (height * 3).round(),
       );
       pictureInfo.picture.dispose();
 
-      // The car asset is drawn nose-right. Rotate it nose-up so Maps heading
-      // (0 = north) points the vehicle in the direction of travel.
       final squareLogical = math.max(width, height);
       final squarePx = (squareLogical * 3).round();
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
       canvas.translate(squarePx / 2, squarePx / 2);
-      canvas.rotate(-math.pi / 2);
       canvas.drawImageRect(
-        landscape,
+        car,
         Rect.fromLTWH(
           0,
           0,
-          landscape.width.toDouble(),
-          landscape.height.toDouble(),
+          car.width.toDouble(),
+          car.height.toDouble(),
         ),
         Rect.fromCenter(
           center: Offset.zero,
@@ -1255,7 +1244,7 @@ class _RouteMarkerIcons {
         Paint()..filterQuality = FilterQuality.high,
       );
       final image = await recorder.endRecording().toImage(squarePx, squarePx);
-      landscape.dispose();
+      car.dispose();
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
       final bytes = byteData?.buffer.asUint8List() ?? Uint8List(0);
       if (bytes.isEmpty) {
