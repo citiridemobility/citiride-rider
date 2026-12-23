@@ -24,10 +24,10 @@ void main() {
   });
 
   test('route polylines follow their Routes API vertices', () {
-    final points = [
-      const LatLng(6.5244, 3.3792),
-      const LatLng(6.5250, 3.3800),
-      const LatLng(6.5260, 3.3810),
+    const points = <LatLng>[
+      LatLng(6.5244, 3.3792),
+      LatLng(6.5250, 3.3800),
+      LatLng(6.5260, 3.3810),
     ];
 
     final polylines = citirideRoutePolylines(points);
@@ -47,20 +47,65 @@ void main() {
   test(
     'route heading follows the nearest segment and rejects distant points',
     () {
-      final route = CitirideRoute(
-        origin: const LatLng(0, 0),
-        destination: const LatLng(0.001, 0.001),
-        points: const [LatLng(0, 0), LatLng(0, 0.001), LatLng(0.001, 0.001)],
-        distanceMeters: 222,
-        duration: const Duration(minutes: 1),
+      final route = _turnRoute();
+      final eastboundHeading = route.headingAt(
+        const LatLng(0.00005, 0.0005),
+      );
+      final northboundHeading = route.headingAt(
+        const LatLng(0.0005, 0.00105),
       );
 
-      expect(
-        (route.headingAt(const LatLng(0.00005, 0.0005))! - 90).abs() < 0.1,
-        true,
-      );
-      expect(route.headingAt(const LatLng(0.0005, 0.00105))!.abs() < 0.1, true);
+      if (eastboundHeading == null || northboundHeading == null) {
+        fail('Expected nearby positions to resolve to route headings.');
+      }
+
+      expect((eastboundHeading - 90).abs() < 0.1, true);
+      expect(northboundHeading.abs() < 0.1, true);
       expect(route.headingAt(const LatLng(0.01, 0)), null);
     },
+  );
+
+  test('route projection snaps a nearby vehicle and keeps route progress', () {
+    final route = _turnRoute();
+
+    final projection = route.project(const LatLng(0.00005, 0.0005));
+    if (projection == null) {
+      fail('Expected a nearby vehicle position to snap to the route.');
+    }
+
+    expect(projection.position.latitude.abs() < 0.0000001, true);
+    expect(
+      (projection.position.longitude - 0.0005).abs() < 0.0000001,
+      true,
+    );
+    expect((projection.heading - 90).abs() < 0.1, true);
+    expect(projection.distanceFromStartMeters > 50, true);
+    expect(projection.distanceToRouteMeters < 10, true);
+    expect(route.project(const LatLng(0.01, 0)), null);
+  });
+
+  test('route distance interpolation passes through route turns', () {
+    final route = _turnRoute();
+
+    final turnProjection = route.project(const LatLng(0, 0.001));
+    if (turnProjection == null) {
+      fail('Expected the route turn to project onto itself.');
+    }
+
+    final turnDistance = turnProjection.distanceFromStartMeters;
+    final atTurn = route.pointAtDistance(turnDistance);
+
+    expect(atTurn.latitude.abs() < 0.0000001, true);
+    expect((atTurn.longitude - 0.001).abs() < 0.0000001, true);
+  });
+}
+
+CitirideRoute _turnRoute() {
+  return const CitirideRoute(
+    origin: LatLng(0, 0),
+    destination: LatLng(0.001, 0.001),
+    points: [LatLng(0, 0), LatLng(0, 0.001), LatLng(0.001, 0.001)],
+    distanceMeters: 222,
+    duration: Duration(minutes: 1),
   );
 }

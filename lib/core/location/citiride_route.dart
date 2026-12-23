@@ -39,19 +39,25 @@ class CitirideRoute {
     );
   }
 
-  /// Returns the bearing of the route segment nearest to [position].
+  /// Projects [position] onto the closest segment of this route.
   ///
-  /// A null result means the position is too far from the route to use its
-  /// bearing reliably; callers can then fall back to the device heading.
-  double? headingAt(LatLng position) {
+  /// GPS fixes naturally wander a few metres either side of a road. Rendering
+  /// those raw fixes makes a vehicle look like it is cutting across the route,
+  /// especially at turns. This projection is deliberately bounded so an
+  /// actually off-route driver is still shown at their real position while a
+  /// fresh route is being requested.
+  CitirideRouteProjection? project(
+    LatLng position, {
+    double maxDistanceMeters = 75,
+  }) {
     if (points.length < 2) return null;
 
-    const maxDistanceMeters = 75.0;
     const latitudeScale = 111320.0;
     final longitudeScale =
         latitudeScale * math.cos(_degreesToRadians(position.latitude));
     var closestDistanceSquared = double.infinity;
-    double? closestHeading;
+    CitirideRouteProjection? closest;
+    var distanceFromStartMeters = 0.0;
 
     for (var i = 0; i < points.length - 1; i += 1) {
       final start = points[i];
@@ -67,20 +73,67 @@ class CitirideRoute {
           (-(startX * deltaX + startY * deltaY) / segmentLengthSquared).clamp(
             0.0,
             1.0,
-          );
+          ).toDouble();
       final nearestX = startX + projection * deltaX;
       final nearestY = startY + projection * deltaY;
       final distanceSquared = nearestX * nearestX + nearestY * nearestY;
       if (distanceSquared < closestDistanceSquared) {
         closestDistanceSquared = distanceSquared;
-        closestHeading = _bearingDegrees(start, end);
+        final segmentDistance = _distanceInMeters(start, end);
+        closest = CitirideRouteProjection(
+          position: LatLng(
+            start.latitude + (end.latitude - start.latitude) * projection,
+            start.longitude + (end.longitude - start.longitude) * projection,
+          ),
+          heading: _bearingDegrees(start, end),
+          distanceFromStartMeters:
+              distanceFromStartMeters + segmentDistance * projection,
+          distanceToRouteMeters: math.sqrt(distanceSquared),
+        );
       }
+      distanceFromStartMeters += _distanceInMeters(start, end);
     }
 
     if (closestDistanceSquared > maxDistanceMeters * maxDistanceMeters) {
       return null;
     }
-    return closestHeading;
+    return closest;
+  }
+
+  /// Returns the bearing of the route segment nearest to [position].
+  ///
+  /// A null result means the position is too far from the route to use its
+  /// bearing reliably; callers can then fall back to the device heading.
+  double? headingAt(LatLng position) => project(position)?.heading;
+
+  /// Returns the exact route coordinate [distanceMeters] from the start.
+  ///
+  /// This lets marker animations pass through every route vertex instead of
+  /// drawing a straight chord across a turn between two GPS samples.
+  LatLng pointAtDistance(double distanceMeters) {
+    if (points.isEmpty) return origin;
+    if (points.length == 1) return points.first;
+
+    var remaining = math.max(0.0, distanceMeters).toDouble();
+    for (var i = 0; i < points.length - 1; i += 1) {
+      final start = points[i];
+      final end = points[i + 1];
+      final segmentDistance = _distanceInMeters(start, end);
+      if (segmentDistance <= 0) continue;
+      if (remaining > segmentDistance) {
+        remaining -= segmentDistance;
+        continue;
+      }
+
+      final ratio =
+          (remaining / segmentDistance).clamp(0.0, 1.0).toDouble();
+      return LatLng(
+        start.latitude + (end.latitude - start.latitude) * ratio,
+        start.longitude + (end.longitude - start.longitude) * ratio,
+      );
+    }
+
+    return points.last;
   }
 
   LatLng get center {
@@ -204,4 +257,19 @@ class CitirideRoute {
   }
 
   static double _degreesToRadians(double degrees) => degrees * math.pi / 180;
+}
+
+/// A GPS position snapped to a [CitirideRoute].
+class CitirideRouteProjection {
+  const CitirideRouteProjection({
+    required this.position,
+    required this.heading,
+    required this.distanceFromStartMeters,
+    required this.distanceToRouteMeters,
+  });
+
+  final LatLng position;
+  final double heading;
+  final double distanceFromStartMeters;
+  final double distanceToRouteMeters;
 }

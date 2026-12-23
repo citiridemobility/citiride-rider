@@ -112,12 +112,19 @@ class _CitirideLiveRouteMapState extends State<CitirideLiveRouteMap>
   LatLng? _vehicleTo;
   double _vehicleHeadingFrom = 0;
   double _vehicleHeadingTo = 0;
+  CitirideRoute? _vehicleAnimationRoute;
+  double? _vehicleRouteFromDistance;
+  double? _vehicleRouteToDistance;
 
   @override
   void initState() {
     super.initState();
-    _displayVehiclePosition = widget.vehiclePosition;
-    _displayVehicleHeading = widget.vehicleHeading;
+    final initialProjection = widget.vehiclePosition == null
+        ? null
+        : widget.route?.project(widget.vehiclePosition!);
+    _displayVehiclePosition = initialProjection?.position ?? widget.vehiclePosition;
+    _displayVehicleHeading =
+        initialProjection?.heading ?? widget.vehicleHeading;
     _vehicleAnimation = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
@@ -129,7 +136,8 @@ class _CitirideLiveRouteMapState extends State<CitirideLiveRouteMap>
   void didUpdateWidget(covariant CitirideLiveRouteMap oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.vehiclePosition != oldWidget.vehiclePosition ||
-        widget.vehicleHeading != oldWidget.vehicleHeading) {
+        widget.vehicleHeading != oldWidget.vehicleHeading ||
+        (widget.route != oldWidget.route && widget.vehiclePosition != null)) {
       _animateVehicleTo(widget.vehiclePosition, widget.vehicleHeading);
     }
     final needsVehicleMarker =
@@ -170,26 +178,49 @@ class _CitirideLiveRouteMapState extends State<CitirideLiveRouteMap>
       setState(() {
         _displayVehiclePosition = null;
         _displayVehicleHeading = null;
+        _vehicleAnimationRoute = null;
+        _vehicleRouteFromDistance = null;
+        _vehicleRouteToDistance = null;
       });
       return;
     }
 
+    final route = widget.route;
+    final nextProjection = route?.project(next);
+    final projectedNext = nextProjection?.position ?? next;
     final current = _displayVehiclePosition;
-    final heading = _normalizeHeading(nextHeading ?? _displayVehicleHeading ?? 0);
-    if (current == null || _samePoint(current, next)) {
+    final heading = _normalizeHeading(
+      nextProjection?.heading ?? nextHeading ?? _displayVehicleHeading ?? 0,
+    );
+    if (current == null || _samePoint(current, projectedNext)) {
       _vehicleAnimation.stop();
       setState(() {
-        _displayVehiclePosition = next;
+        _displayVehiclePosition = projectedNext;
         _displayVehicleHeading = heading;
+        _vehicleAnimationRoute = null;
+        _vehicleRouteFromDistance = null;
+        _vehicleRouteToDistance = null;
       });
       return;
     }
 
+    final currentProjection = route?.project(current);
+    final canFollowRoute =
+        route != null &&
+        currentProjection != null &&
+        nextProjection != null &&
+        nextProjection.distanceFromStartMeters >=
+            currentProjection.distanceFromStartMeters;
     _vehicleFrom = current;
-    _vehicleTo = next;
+    _vehicleTo = projectedNext;
     _vehicleHeadingFrom = _displayVehicleHeading ?? heading;
     _vehicleHeadingTo = heading;
-    final distance = _distanceMeters(current, next);
+    _vehicleAnimationRoute = canFollowRoute ? route : null;
+    _vehicleRouteFromDistance =
+        canFollowRoute ? currentProjection.distanceFromStartMeters : null;
+    _vehicleRouteToDistance =
+        canFollowRoute ? nextProjection.distanceFromStartMeters : null;
+    final distance = _distanceMeters(current, projectedNext);
     _vehicleAnimation.duration = Duration(
       milliseconds: (700 + distance * 7).round().clamp(900, 2800).toInt(),
     );
@@ -201,16 +232,23 @@ class _CitirideLiveRouteMapState extends State<CitirideLiveRouteMap>
     final to = _vehicleTo;
     if (!mounted || from == null || to == null) return;
     final t = Curves.easeOutCubic.transform(_vehicleAnimation.value);
+    final route = _vehicleAnimationRoute;
+    final fromRouteDistance = _vehicleRouteFromDistance;
+    final toRouteDistance = _vehicleRouteToDistance;
+    final position = route != null &&
+            fromRouteDistance != null &&
+            toRouteDistance != null
+        ? route.pointAtDistance(
+            fromRouteDistance + (toRouteDistance - fromRouteDistance) * t,
+          )
+        : LatLng(
+            from.latitude + (to.latitude - from.latitude) * t,
+            from.longitude + (to.longitude - from.longitude) * t,
+          );
     setState(() {
-      _displayVehiclePosition = LatLng(
-        from.latitude + (to.latitude - from.latitude) * t,
-        from.longitude + (to.longitude - from.longitude) * t,
-      );
-      _displayVehicleHeading = _interpolateHeading(
-        _vehicleHeadingFrom,
-        _vehicleHeadingTo,
-        t,
-      );
+      _displayVehiclePosition = position;
+      _displayVehicleHeading = route?.headingAt(position) ??
+          _interpolateHeading(_vehicleHeadingFrom, _vehicleHeadingTo, t);
     });
   }
 

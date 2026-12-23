@@ -78,10 +78,12 @@ class RideTripSnapshot {
   }
 }
 
-/// Watches the ride document and its assigned driver's profile.
+/// Watches the ride document and its assigned driver's profile/location.
 ///
-/// Live GPS is read only from `rides/{rideId}.driverLocation`, keeping the
-/// rider map on the trip-scoped location feed.
+/// The trip-scoped location on `rides/{rideId}` is the primary feed. The
+/// driver's heartbeat is retained as a short-lived fallback because older
+/// driver builds and an interrupted ride-document write must never leave the
+/// rider looking at a stationary car.
 class RideTripSession {
   RideTripSession({
     required this.rideId,
@@ -93,6 +95,7 @@ class RideTripSession {
 
   StreamSubscription<LiveRide>? _rideSub;
   StreamSubscription<DriverProfileSummary>? _profileSub;
+  StreamSubscription<DriverLocation>? _locationSub;
   String? _watchingDriverId;
   RideTripSnapshot? _latest;
   final _controller = StreamController<RideTripSnapshot>.broadcast();
@@ -110,10 +113,10 @@ class RideTripSession {
             ride.driverId!.trim().isNotEmpty &&
             ride.driverId == _watchingDriverId;
         final previousLocation = sameDriver ? _latest?.driverLocation : null;
-        final incomingLocation = ride.driverLocation;
-        final tripLocation = incomingLocation?.hasValidCoordinates == true
-            ? incomingLocation
-            : previousLocation;
+        final tripLocation = _bestDriverLocation(
+          tripLocation: ride.driverLocation,
+          fallbackLocation: previousLocation,
+        );
         _latest = RideTripSnapshot(
           ride: ride,
           driverLocation: tripLocation,
@@ -135,7 +138,9 @@ class RideTripSession {
     final clean = driverId?.trim();
     if (clean == null || clean.isEmpty) {
       unawaited(_profileSub?.cancel() ?? Future<void>.value());
+      unawaited(_locationSub?.cancel() ?? Future<void>.value());
       _profileSub = null;
+      _locationSub = null;
       _watchingDriverId = null;
       return;
     }
@@ -144,6 +149,7 @@ class RideTripSession {
     }
     _watchingDriverId = clean;
     unawaited(_profileSub?.cancel() ?? Future<void>.value());
+    unawaited(_locationSub?.cancel() ?? Future<void>.value());
 
     _profileSub = _repository.watchDriverProfile(clean).listen(
       (profile) {
@@ -162,6 +168,64 @@ class RideTripSession {
         // Profile is optional; fall back to ride-doc fields.
       },
     );
+
+    _locationSub = _repository.watchDriverLocation(clean).listen(
+      (location) {
+        final ride = _latest?.ride;
+        if (ride == null || ride.driverId != clean || !location.hasValidCoordinates) {
+          return;
+        }
+
+        final preferredLocation = _bestDriverLocation(
+          tripLocation: ride.driverLocation,
+          fallbackLocation: location,
+        );
+        if (_sameLocation(_latest?.driverLocation, preferredLocation)) {
+          return;
+        }
+        _latest = RideTripSnapshot(
+          ride: ride,
+          driverLocation: preferredLocation,
+          driverProfile: _latest?.driverProfile,
+        );
+        _controller.add(_latest!);
+      },
+      onError: (_) {
+        // The trip-scoped feed remains available if this fallback is denied
+        // or a legacy driver does not publish a heartbeat.
+      },
+    );
+  }
+
+  DriverLocation? _bestDriverLocation({
+    DriverLocation? tripLocation,
+    DriverLocation? fallbackLocation,
+  }) {
+    if (tripLocation?.hasValidCoordinates == true &&
+        !_isStaleLocation(tripLocation!)) {
+      return tripLocation;
+    }
+    if (fallbackLocation?.hasValidCoordinates == true) {
+      return fallbackLocation;
+    }
+    return tripLocation?.hasValidCoordinates == true ? tripLocation : null;
+  }
+
+  bool _isStaleLocation(DriverLocation location) {
+    final updatedAt = location.updatedAt?.toDate();
+    if (updatedAt == null) {
+      return false;
+    }
+    return DateTime.now().difference(updatedAt) > const Duration(seconds: 10);
+  }
+
+  bool _sameLocation(DriverLocation? first, DriverLocation? second) {
+    if (first == null || second == null) return first == second;
+    return first.lat == second.lat &&
+        first.lng == second.lng &&
+        first.heading == second.heading &&
+        first.updatedAt == second.updatedAt &&
+        first.sequence == second.sequence;
   }
 
   Future<void> cancelRide() => _repository.cancelRide(rideId);
@@ -169,6 +233,7 @@ class RideTripSession {
   Future<void> dispose() async {
     await _rideSub?.cancel();
     await _profileSub?.cancel();
+    await _locationSub?.cancel();
     await _controller.close();
   }
 }
