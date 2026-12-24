@@ -17,6 +17,13 @@ val localProperties = Properties().apply {
     }
 }
 
+val signingPropertiesFile = rootProject.file("key.properties")
+val signingProperties = Properties().apply {
+    if (signingPropertiesFile.exists()) {
+        signingPropertiesFile.inputStream().use { stream -> load(stream) }
+    }
+}
+
 val dartDefines = (project.findProperty("dart-defines") as? String)
     ?.split(",")
     ?.filter { it.isNotBlank() }
@@ -63,12 +70,45 @@ android {
         manifestPlaceholders["GOOGLE_MAPS_API_KEY"] = googleMapsApiKey
     }
 
+    signingConfigs {
+        create("release") {
+            keyAlias = signingProperties.getProperty("keyAlias")
+            keyPassword = signingProperties.getProperty("keyPassword")
+            storePassword = signingProperties.getProperty("storePassword")
+            val configuredStoreFile = signingProperties.getProperty("storeFile")
+            if (!configuredStoreFile.isNullOrBlank()) {
+                storeFile = file(configuredStoreFile)
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
+    }
+}
+
+val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
+    doLast {
+        if (!signingPropertiesFile.isFile) {
+            throw GradleException("Create android/key.properties with the release signing details.")
+        }
+        val required = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+        val missing = required.filter { signingProperties.getProperty(it).isNullOrBlank() }
+        if (missing.isNotEmpty()) {
+            throw GradleException("Complete these fields in android/key.properties: ${missing.joinToString()}.")
+        }
+        val keystore = file(signingProperties.getProperty("storeFile"))
+        if (!keystore.isFile) {
+            throw GradleException("The release keystore in android/key.properties was not found.")
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name == "validateSigningRelease") {
+        dependsOn(verifyReleaseSigning)
     }
 }
 
