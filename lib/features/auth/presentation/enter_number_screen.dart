@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -33,6 +34,8 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
   final _lastNameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _reviewPasswordController = TextEditingController();
+  late final TapGestureRecognizer _termsRecognizer;
+  late final TapGestureRecognizer _privacyRecognizer;
   bool _acceptedTerms = false;
   bool _reviewLogin = false;
 
@@ -59,6 +62,13 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
   @override
   void initState() {
     super.initState();
+    _termsRecognizer = TapGestureRecognizer()
+      ..onTap = () =>
+          unawaited(_openLegalPage('https://www.citiride.com.ng/terms-of-use'));
+    _privacyRecognizer = TapGestureRecognizer()
+      ..onTap = () => unawaited(
+        _openLegalPage('https://www.citiride.com.ng/privacy-policy'),
+      );
     final initial = widget.initialEmail?.trim() ?? '';
     if (initial.isNotEmpty) {
       _emailController.text = initial;
@@ -75,7 +85,28 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
     _lastNameController.dispose();
     _phoneController.dispose();
     _reviewPasswordController.dispose();
+    _termsRecognizer.dispose();
+    _privacyRecognizer.dispose();
     super.dispose();
+  }
+
+  Future<void> _openLegalPage(String url) async {
+    try {
+      if (await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      )) {
+        return;
+      }
+    } on Object {
+      // Show a message if a browser cannot be opened.
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Unable to open the page. Please try again.'),
+      ),
+    );
   }
 
   void _handleEmailChanged() {
@@ -275,16 +306,19 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
                                 _firstNameController,
                                 'First name',
                                 TextInputType.name,
+                                Icons.person_outline,
                               ),
                               _signupField(
                                 _lastNameController,
                                 'Last name',
                                 TextInputType.name,
+                                Icons.person_outline,
                               ),
                               _signupField(
                                 _phoneController,
                                 'Phone number',
                                 TextInputType.phone,
+                                Icons.phone_outlined,
                               ),
                             ],
                             _EmailAuthInput(
@@ -329,57 +363,55 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
                             ],
                             if (widget.intent != 'login')
                               Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.center,
                                 children: [
-                                  Checkbox(
-                                    value: _acceptedTerms,
-                                    onChanged: (value) => setState(
-                                      () => _acceptedTerms = value ?? false,
+                                  SizedBox(
+                                    width: 40,
+                                    height: 48,
+                                    child: Checkbox(
+                                      value: _acceptedTerms,
+                                      onChanged: (value) => setState(
+                                        () => _acceptedTerms = value ?? false,
+                                      ),
+                                      activeColor: AppColors.citirideYellow,
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      visualDensity: VisualDensity.compact,
                                     ),
-                                    activeColor: AppColors.citirideYellow,
                                   ),
                                   Expanded(
-                                    child: Wrap(
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        const Text(
-                                          'I have read the ',
-                                          style: TextStyle(
-                                            color: AppColors.white,
-                                          ),
-                                        ),
-                                        TextButton(
-                                          onPressed: () => unawaited(
-                                            launchUrl(
-                                              Uri.parse(
-                                                'https://www.citiride.com.ng/terms-of-use',
-                                              ),
-                                              mode: LaunchMode
-                                                  .externalApplication,
+                                    child: Text.rich(
+                                      key: const ValueKey(
+                                        'signup-consent-text',
+                                      ),
+                                      TextSpan(
+                                        text: 'I have read the ',
+                                        children: [
+                                          TextSpan(
+                                            text: 'Terms of Service',
+                                            recognizer: _termsRecognizer,
+                                            style: const TextStyle(
+                                              color: AppColors.citirideYellow,
+                                              fontWeight: FontWeight.w600,
                                             ),
                                           ),
-                                          child: const Text('Terms of Service'),
-                                        ),
-                                        const Text(
-                                          ' and ',
-                                          style: TextStyle(
-                                            color: AppColors.white,
-                                          ),
-                                        ),
-                                        TextButton(
-                                          onPressed: () => unawaited(
-                                            launchUrl(
-                                              Uri.parse(
-                                                'https://www.citiride.com.ng/privacy-policy',
-                                              ),
-                                              mode: LaunchMode
-                                                  .externalApplication,
+                                          const TextSpan(text: ' and '),
+                                          TextSpan(
+                                            text: 'Privacy Policy',
+                                            recognizer: _privacyRecognizer,
+                                            style: const TextStyle(
+                                              color: AppColors.citirideYellow,
+                                              fontWeight: FontWeight.w600,
                                             ),
                                           ),
-                                          child: const Text('Privacy Policy'),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
+                                      style: const TextStyle(
+                                        color: AppColors.white,
+                                        fontSize: 10.5,
+                                        height: 1.4,
+                                        letterSpacing: -0.1,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -439,23 +471,22 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
     TextEditingController controller,
     String label,
     TextInputType keyboardType,
+    IconData icon,
   ) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
-        key: ValueKey('signup-${label.toLowerCase().replaceAll(' ', '-')}'),
+      child: _AuthTextInput(
+        fieldKey: ValueKey(
+          'signup-${label.toLowerCase().replaceAll(' ', '-')}',
+        ),
         controller: controller,
+        hintText: label,
+        icon: icon,
         keyboardType: keyboardType,
         textCapitalization: keyboardType == TextInputType.name
             ? TextCapitalization.words
             : TextCapitalization.none,
         onChanged: (_) => setState(() {}),
-        style: const TextStyle(color: AppColors.white),
-        decoration: InputDecoration(
-          labelText: label,
-          labelStyle: const TextStyle(color: Color(0xFFB3B3B3)),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(28)),
-        ),
       ),
     );
   }
@@ -469,52 +500,156 @@ class _EnterNumberHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 70,
-      child: Stack(
-        alignment: Alignment.topCenter,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 70),
+      child: SizedBox(
+        width: double.infinity,
+        child: Stack(
+          alignment: Alignment.topCenter,
+          children: [
+            Positioned(
+              left: 0,
+              top: 0,
+              child: IconButton(
+                onPressed: onBack,
+                icon: const Icon(Icons.arrow_back, color: AppColors.white),
+                iconSize: 25,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 36,
+                  height: 36,
+                ),
+                tooltip: 'Back',
+              ),
+            ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 36),
+                  child: Text(
+                    isLogin ? 'Enter your email' : 'Create your account',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AppColors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      height: 1.25,
+                      letterSpacing: 0,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  isLogin
+                      ? 'Log in with the one-time password we send\nto your email'
+                      : 'We\'ll send you a one-time password to your\nemail address',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Color(0xFF8F8F8F),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w400,
+                    height: 1.25,
+                    letterSpacing: 0,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AuthTextInput extends StatelessWidget {
+  const _AuthTextInput({
+    required this.fieldKey,
+    required this.controller,
+    required this.hintText,
+    required this.icon,
+    required this.keyboardType,
+    this.textCapitalization = TextCapitalization.none,
+    this.textInputAction = TextInputAction.next,
+    this.autocorrect = true,
+    this.enableSuggestions = true,
+    this.showInvalidFormat = false,
+    this.onChanged,
+    this.onSubmitted,
+    this.trailing,
+  });
+
+  final Key fieldKey;
+  final TextEditingController controller;
+  final String hintText;
+  final IconData icon;
+  final TextInputType keyboardType;
+  final TextCapitalization textCapitalization;
+  final TextInputAction textInputAction;
+  final bool autocorrect;
+  final bool enableSuggestions;
+  final bool showInvalidFormat;
+  final ValueChanged<String>? onChanged;
+  final VoidCallback? onSubmitted;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 56,
+      padding: const EdgeInsets.only(left: 16, right: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(
+          color: showInvalidFormat ? const Color(0xFFFFD6D0) : AppColors.white,
+          width: showInvalidFormat ? 3 : 1,
+        ),
+      ),
+      child: Row(
         children: [
-          Align(
-            alignment: Alignment.topLeft,
-            child: IconButton(
-              onPressed: onBack,
-              icon: const Icon(Icons.arrow_back, color: AppColors.white),
-              iconSize: 25,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-              tooltip: 'Back',
+          Icon(icon, color: const Color(0xFF8F8F8F), size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              key: fieldKey,
+              controller: controller,
+              keyboardType: keyboardType,
+              textCapitalization: textCapitalization,
+              textInputAction: textInputAction,
+              autocorrect: autocorrect,
+              enableSuggestions: enableSuggestions,
+              onChanged: onChanged,
+              onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
+              style: const TextStyle(
+                color: AppColors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w400,
+                height: 1,
+                letterSpacing: 0,
+              ),
+              cursorColor: AppColors.citirideYellow,
+              decoration: InputDecoration(
+                filled: false,
+                fillColor: Colors.transparent,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                errorBorder: InputBorder.none,
+                focusedErrorBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                isCollapsed: true,
+                hintText: hintText,
+                hintStyle: const TextStyle(
+                  color: Color(0xFF8F8F8F),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w400,
+                  letterSpacing: 0,
+                ),
+              ),
             ),
           ),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                isLogin ? 'Enter your email' : 'Create your account',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: AppColors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w600,
-                  height: 1.25,
-                  letterSpacing: 0,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                isLogin
-                    ? 'Log in with the one-time password we send\nto your email'
-                    : 'We\'ll send you a one-time password to your\nemail address',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFF8F8F8F),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w400,
-                  height: 1.25,
-                  letterSpacing: 0,
-                ),
-              ),
-            ],
-          ),
+          ?trailing,
         ],
       ),
     );
@@ -536,71 +671,22 @@ class _EmailAuthInput extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = showInvalidFormat
-        ? const Color(0xFFFFD6D0)
-        : AppColors.white;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          height: 56,
-          padding: const EdgeInsets.only(left: 16, right: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(
-              color: borderColor,
-              width: showInvalidFormat ? 3 : 1,
-            ),
-          ),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.mail_outline,
-                color: Color(0xFF8F8F8F),
-                size: 20,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextField(
-                  key: const ValueKey('auth-email-field'),
-                  controller: controller,
-                  keyboardType: TextInputType.emailAddress,
-                  textInputAction: TextInputAction.done,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  style: const TextStyle(
-                    color: AppColors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w400,
-                    height: 1,
-                    letterSpacing: 0,
-                  ),
-                  cursorColor: AppColors.citirideYellow,
-                  onSubmitted: (_) => onSubmitted(),
-                  decoration: const InputDecoration(
-                    filled: false,
-                    fillColor: Colors.transparent,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    disabledBorder: InputBorder.none,
-                    errorBorder: InputBorder.none,
-                    focusedErrorBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
-                    isCollapsed: true,
-                    hintText: 'Email address',
-                    hintStyle: TextStyle(
-                      color: Color(0xFF8F8F8F),
-                      fontSize: 15,
-                      fontWeight: FontWeight.w400,
-                      letterSpacing: 0,
-                    ),
-                  ),
-                ),
-              ),
-              if (controller.text.isNotEmpty)
-                GestureDetector(
+        _AuthTextInput(
+          fieldKey: const ValueKey('auth-email-field'),
+          controller: controller,
+          hintText: 'Email address',
+          icon: Icons.mail_outline,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.done,
+          autocorrect: false,
+          enableSuggestions: false,
+          showInvalidFormat: showInvalidFormat,
+          onSubmitted: onSubmitted,
+          trailing: controller.text.isNotEmpty
+              ? GestureDetector(
                   onTap: onClear,
                   behavior: HitTestBehavior.opaque,
                   child: Semantics(
@@ -620,9 +706,8 @@ class _EmailAuthInput extends StatelessWidget {
                       ),
                     ),
                   ),
-                ),
-            ],
-          ),
+                )
+              : null,
         ),
         SizedBox(
           height: 24,
