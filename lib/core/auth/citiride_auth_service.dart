@@ -34,11 +34,7 @@ class CitiridePhoneVerificationStart {
 }
 
 class CitirideAuthResult {
-  const CitirideAuthResult({
-    required this.mode,
-    this.email,
-    this.uid,
-  });
+  const CitirideAuthResult({required this.mode, this.email, this.uid});
 
   final CitiridePhoneVerificationMode mode;
   final String? email;
@@ -229,6 +225,57 @@ class CitirideAuthService {
     }
   }
 
+  Future<CitirideAuthResult> signInForReview({
+    required String email,
+    required String password,
+  }) async {
+    final cleanEmail = _cleanEmail(email);
+    if (cleanEmail == null || !_isValidEmail(cleanEmail) || !_hasFirebaseApp) {
+      throw const CitirideAuthException('Sign-in is temporarily unavailable.');
+    }
+    final review = await _otpClient.reviewLogin(
+      email: cleanEmail,
+      password: password,
+    );
+    try {
+      final credential = await _firebaseAuth
+          .signInWithCustomToken(review.token)
+          .timeout(const Duration(seconds: 12));
+      final uid = credential.user?.uid;
+      if (uid == null || uid.isEmpty || uid != review.uid) {
+        throw StateError('Missing authenticated user');
+      }
+      return CitirideAuthResult(
+        mode: CitiridePhoneVerificationMode.firebase,
+        email: cleanEmail,
+        uid: uid,
+      );
+    } on Object {
+      throw const CitirideAuthException('Unable to sign in. Please try again.');
+    }
+  }
+
+  Future<void> verifyReviewAccount({
+    required String email,
+    required String password,
+  }) async {
+    final existingUid = currentUid;
+    if (existingUid == null || existingUid.isEmpty) {
+      throw const CitirideAuthException(
+        'Sign in before verifying this account.',
+      );
+    }
+    final result = await _otpClient.reviewLogin(
+      email: email.trim().toLowerCase(),
+      password: password,
+    );
+    if (result.uid != existingUid || currentUid != existingUid) {
+      throw const CitirideAuthException(
+        'Use the review account currently signed in.',
+      );
+    }
+  }
+
   Future<String?> _signInWithCustomToken(String? token) async {
     final clean = token?.trim();
     if (clean == null || clean.isEmpty || !_hasFirebaseApp) {
@@ -257,10 +304,7 @@ class CitirideAuthService {
     }
   }
 
-  Future<void> _saveEmailProfile({
-    required String email,
-    String? uid,
-  }) async {
+  Future<void> _saveEmailProfile({required String email, String? uid}) async {
     if (!_hasFirebaseApp) {
       return;
     }

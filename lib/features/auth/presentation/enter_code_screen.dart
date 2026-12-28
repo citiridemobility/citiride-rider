@@ -11,12 +11,19 @@ import '../../../core/auth/citiride_otp_client.dart';
 import '../../../core/session/citiride_session_store.dart';
 import '../../profile/domain/rider_profile.dart';
 import 'widgets/auth_number_pad.dart';
+import 'rider_signup_details.dart';
 
 class EnterCodeScreen extends StatefulWidget {
-  const EnterCodeScreen({super.key, this.email, this.intent = 'signup'});
+  const EnterCodeScreen({
+    super.key,
+    this.email,
+    this.intent = 'signup',
+    this.signupDetails,
+  });
 
   final String? email;
   final String intent;
+  final RiderSignupDetails? signupDetails;
 
   @override
   State<EnterCodeScreen> createState() => _EnterCodeScreenState();
@@ -157,9 +164,22 @@ class _EnterCodeScreenState extends State<EnterCodeScreen> {
     final authenticatedEmail = (authResult.email ?? _emailAddress)
         .trim()
         .toLowerCase();
-    await RiderProfileStore.instance
-        .restoreForAccount(email: authenticatedEmail, uid: authResult.uid)
-        .timeout(const Duration(seconds: 5), onTimeout: () {});
+    await RiderProfileStore.instance.restoreForAccount(
+      email: authenticatedEmail,
+      uid: authResult.uid,
+    );
+
+    final details = widget.signupDetails;
+    if (!_isLogin && details != null) {
+      final current = RiderProfileStore.instance.profile.value;
+      await RiderProfileStore.instance.update(
+        current.copyWith(
+          fullName: '${details.firstName} ${details.lastName}',
+          phoneNumber: details.phoneNumber,
+          email: authenticatedEmail,
+        ),
+      );
+    }
 
     await _sessionStore
         .markAuthenticated(email: authenticatedEmail)

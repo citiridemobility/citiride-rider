@@ -27,7 +27,10 @@ import {
   driverAccountExists,
   hasFirebaseAdmin,
   riderAccountExists,
+  riderUidFromEmail,
+  driverUidFromEmail,
 } from './firebase-admin.js';
+import { createReviewRouter, reviewConfigFromEnvironment } from './review-auth.js';
 import { hasPaystack } from './paystack/client.js';
 import { handlePaystackWebhook, walletRouter } from './wallet/routes.js';
 import { tripNavigationRouter } from './trip-navigation.js';
@@ -37,6 +40,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, '../public');
 
 const app = express();
+app.set('trust proxy', 1);
 const port = Number(process.env.PORT || 8787);
 
 const resendApiKey = process.env.RESEND_API_KEY?.trim() || '';
@@ -109,6 +113,20 @@ app.get('/health', (_req, res) => {
 });
 
 app.use('/v1/wallet', walletRouter);
+app.use('/v1/play-review', createReviewRouter({
+  getConfig: reviewConfigFromEnvironment,
+  getDb: () => {
+    if (!hasFirebaseAdmin()) throw new Error('Firebase unavailable');
+    return admin.firestore();
+  },
+  issueToken: async (role, email) => {
+    const uid = role === 'driver' ? driverUidFromEmail(email) : riderUidFromEmail(email);
+    const user = await admin.auth().getUser(uid);
+    if (user.disabled) throw new Error('Account disabled');
+    const claims = role === 'driver' ? { email, role, driverId: uid } : { email, role, riderId: uid };
+    return { uid, token: await admin.auth().createCustomToken(uid, claims) };
+  },
+}));
 app.use('/v1/trips', tripNavigationRouter);
 app.use('/v1/notifications', rideNotificationsRouter);
 app.post('/v1/paystack/webhook', (req, res) => {

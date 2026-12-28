@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/theme/app_colors.dart';
 import 'wallet_flow_widgets.dart';
@@ -32,9 +33,19 @@ class _WalletTermsScreenState extends State<WalletTermsScreen> {
   void initState() {
     super.initState();
     _termsRecognizer = TapGestureRecognizer()
-      ..onTap = () => _showLinkSnack('Terms and Conditions');
+      ..onTap = () => unawaited(
+        launchUrl(
+          Uri.parse('https://www.citiride.com.ng/terms-of-use'),
+          mode: LaunchMode.externalApplication,
+        ),
+      );
     _privacyRecognizer = TapGestureRecognizer()
-      ..onTap = () => _showLinkSnack('Data privacy statement');
+      ..onTap = () => unawaited(
+        launchUrl(
+          Uri.parse('https://www.citiride.com.ng/privacy-policy'),
+          mode: LaunchMode.externalApplication,
+        ),
+      );
     _processingRecognizer = TapGestureRecognizer()
       ..onTap = () => _showLinkSnack('Data processing consent');
   }
@@ -65,10 +76,7 @@ class _WalletTermsScreenState extends State<WalletTermsScreen> {
       _isSubmitting = true;
     });
 
-    await showWalletTimedLoadingDialog(
-      context,
-      message: 'Please wait',
-    );
+    await showWalletTimedLoadingDialog(context, message: 'Please wait');
 
     if (!mounted) {
       return;
@@ -82,9 +90,9 @@ class _WalletTermsScreenState extends State<WalletTermsScreen> {
   }
 
   void _showLinkSnack(String label) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$label will be available soon.')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('$label will be available soon.')));
   }
 
   @override

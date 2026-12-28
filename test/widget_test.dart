@@ -60,7 +60,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('Enter your email'), findsOneWidget);
+    expect(find.text('Create your account'), findsOneWidget);
     expect(find.byKey(const ValueKey('auth-email-field')), findsOneWidget);
     expect(find.bySemanticsLabel('Nigeria country code'), findsNothing);
     expect(find.text('Use phone number instead'), findsNothing);
@@ -73,8 +73,28 @@ void main() {
     }
   }
 
+  Future<void> fillSignupDetails(WidgetTester tester) async {
+    await tester.enterText(
+      find.byKey(const ValueKey('signup-first-name')),
+      'Ada',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('signup-last-name')),
+      'Okafor',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('signup-phone-number')),
+      '08012345678',
+    );
+    tester.testTextInput.hide();
+    await tester.ensureVisible(find.byType(Checkbox));
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+  }
+
   Future<void> pumpToEnterCode(WidgetTester tester) async {
     await pumpToEnterNumber(tester);
+    await fillSignupDetails(tester);
     await tester.enterText(
       find.byKey(const ValueKey('auth-email-field')),
       'rider@example.com',
@@ -190,7 +210,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('valid email address enables continue', (
+  testWidgets('signup requires details and consent before continue', (
     WidgetTester tester,
   ) async {
     await pumpToEnterNumber(tester);
@@ -202,6 +222,8 @@ void main() {
     await tester.pump();
 
     expect(find.text('Invalid email address'), findsNothing);
+    expect(continueButton(tester).onPressed, null);
+    await fillSignupDetails(tester);
     expect(continueButton(tester).onPressed != null, true);
 
     await tester.pumpWidget(const SizedBox.shrink());
@@ -211,6 +233,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await pumpToEnterNumber(tester);
+    await fillSignupDetails(tester);
 
     await tester.enterText(
       find.byKey(const ValueKey('auth-email-field')),

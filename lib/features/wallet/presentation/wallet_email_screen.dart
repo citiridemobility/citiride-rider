@@ -75,10 +75,7 @@ class _WalletEmailScreenState extends State<WalletEmailScreen> {
     final email = _email.trim().toLowerCase();
 
     try {
-      await showWalletTimedLoadingDialog(
-        context,
-        message: 'Sending OTP',
-      );
+      await showWalletTimedLoadingDialog(context, message: 'Sending OTP');
 
       await CitirideAuthService().startEmailVerification(
         email: email,
@@ -109,6 +106,59 @@ class _WalletEmailScreenState extends State<WalletEmailScreen> {
         setState(() {
           _isSending = false;
         });
+      }
+    }
+  }
+
+  Future<void> _verifyReviewPassword() async {
+    if (!_canContinue) return;
+    final controller = TextEditingController();
+    final password = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Review account verification'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(labelText: 'Review password'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Verify'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || password == null || password.isEmpty) return;
+    setState(() => _isSending = true);
+    final email = _email.trim().toLowerCase();
+    try {
+      await CitirideAuthService().verifyReviewAccount(
+        email: email,
+        password: password,
+      );
+      final profile = RiderProfileStore.instance.profile.value;
+      await RiderProfileStore.instance.update(profile.copyWith(email: email));
+      if (mounted) {
+        context.push('/wallet-terms');
+      }
+    } on CitirideAuthException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSending = false);
       }
     }
   }
@@ -196,6 +246,12 @@ class _WalletEmailScreenState extends State<WalletEmailScreen> {
                       ),
                     ),
                   ],
+                ),
+                TextButton(
+                  onPressed: _canContinue
+                      ? () => unawaited(_verifyReviewPassword())
+                      : null,
+                  child: const Text('Use review password'),
                 ),
                 const Spacer(),
                 WalletPrimaryButton(

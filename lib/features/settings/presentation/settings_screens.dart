@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/theme_mode_store.dart';
@@ -61,6 +62,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 trailing: const _ChevronIcon(),
                 onTap: () => _showThemePicker(context),
               ),
+              const SizedBox(height: 14),
+              _SettingsMenuRow(
+                title: 'Delete account and data',
+                trailing: const _ChevronIcon(),
+                onTap: () => unawaited(_openDeletionSupport()),
+              ),
             ],
           ),
         ),
@@ -75,6 +82,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     context.go('/home');
+  }
+
+  Future<void> _openDeletionSupport() async {
+    try {
+      final opened = await launchUrl(
+        Uri.parse('https://www.citiride.com.ng/support'),
+        mode: LaunchMode.externalApplication,
+      );
+      if (opened) return;
+    } on Object {
+      // Show a usable address if there is no browser available.
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Visit www.citiride.com.ng/support to request account deletion.',
+        ),
+      ),
+    );
   }
 }
 

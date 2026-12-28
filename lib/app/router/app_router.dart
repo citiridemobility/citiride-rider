@@ -5,6 +5,7 @@ import '../../core/location/citiride_fare.dart';
 import '../../core/location/route_query.dart';
 import '../../features/auth/presentation/enter_code_screen.dart';
 import '../../features/auth/presentation/enter_number_screen.dart';
+import '../../features/auth/presentation/rider_signup_details.dart';
 import '../../features/driver/presentation/cancel_ride_reason_screen.dart';
 import '../../features/driver/presentation/looking_for_driver_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
@@ -94,6 +95,7 @@ abstract final class AppRouter {
             return EnterCodeScreen(
               email: query['email'],
               intent: query['intent'] == 'login' ? 'login' : 'signup',
+              signupDetails: RiderSignupDetails.fromExtra(state.extra),
             );
           },
         ),
@@ -523,8 +525,9 @@ abstract final class AppRouter {
                 state.uri.queryParameters['fare'],
               ),
               rideId: state.uri.queryParameters['rideId'],
-              autoStartTrip:
-                  (state.uri.queryParameters['rideId'] ?? '').trim().isEmpty,
+              autoStartTrip: (state.uri.queryParameters['rideId'] ?? '')
+                  .trim()
+                  .isEmpty,
             );
           },
         ),
@@ -552,8 +555,9 @@ abstract final class AppRouter {
                 state.uri.queryParameters['fare'],
               ),
               rideId: state.uri.queryParameters['rideId'],
-              autoCompleteTrip:
-                  (state.uri.queryParameters['rideId'] ?? '').trim().isEmpty,
+              autoCompleteTrip: (state.uri.queryParameters['rideId'] ?? '')
+                  .trim()
+                  .isEmpty,
             );
           },
         ),

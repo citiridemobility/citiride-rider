@@ -64,9 +64,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (initialLocation != null) {
       _currentLocation = initialLocation;
       final label = widget.initialLocationLabel?.trim();
-      _locationLabel = label == null || label.isEmpty
-          ? 'My location'
-          : label;
+      _locationLabel = label == null || label.isEmpty ? 'My location' : label;
     }
     if (_isRunningWidgetTest) {
       unawaited(_loadRecentPlaces());
@@ -177,9 +175,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (location != null) {
       final label = _locationLabel.trim();
       final pickupLabel =
-          label.isEmpty ||
-              label == 'Locating...' ||
-              label == 'Set location'
+          label.isEmpty || label == 'Locating...' || label == 'Set location'
           ? 'My location'
           : label;
       queryParameters.addAll({
@@ -189,12 +185,16 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (destination != null && destination.title.trim().isNotEmpty) {
       queryParameters['destination'] = destination.title.trim();
-      queryParameters.addAll(latLngToQuery('destination', destination.location));
+      queryParameters.addAll(
+        latLngToQuery('destination', destination.location),
+      );
     }
 
     unawaited(
       context
-          .push(Uri(path: '/route', queryParameters: queryParameters).toString())
+          .push(
+            Uri(path: '/route', queryParameters: queryParameters).toString(),
+          )
           .then((_) {
             if (mounted) {
               unawaited(_loadRecentPlaces());
@@ -916,6 +916,19 @@ class _ProfileSidebarHeader extends StatelessWidget {
                     letterSpacing: 0,
                   ),
                 ),
+                if (profile.email.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    profile.email,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF8D8D8D),
+                      fontSize: 10,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1141,7 +1154,11 @@ class _HomeSearchPanel extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 17),
                   child: Column(
                     children: [
-                      for (var index = 0; index < visibleRecents.length; index++) ...[
+                      for (
+                        var index = 0;
+                        index < visibleRecents.length;
+                        index++
+                      ) ...[
                         _DestinationSuggestion(
                           iconAsset: index == 0
                               ? 'assets/images/Time_Icon.svg'

@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../../core/auth/citiride_auth_service.dart';
 import '../../../core/auth/citiride_otp_client.dart';
+import '../../../core/session/citiride_session_store.dart';
 import '../../profile/domain/rider_profile.dart';
+import 'rider_signup_details.dart';
 
 class EnterNumberScreen extends StatefulWidget {
   const EnterNumberScreen({
@@ -26,6 +29,12 @@ class EnterNumberScreen extends StatefulWidget {
 class _EnterNumberScreenState extends State<EnterNumberScreen> {
   final _authService = CitirideAuthService();
   final _emailController = TextEditingController();
+  final _firstNameController = TextEditingController();
+  final _lastNameController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _reviewPasswordController = TextEditingController();
+  bool _acceptedTerms = false;
+  bool _reviewLogin = false;
 
   String _email = '';
   bool _isSendingCode = false;
@@ -36,7 +45,16 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
 
   bool get _showInvalidEmail => _hasEmail && !_isValidEmailAddress;
 
-  bool get _canContinue => !_isSendingCode && _isValidEmailAddress;
+  bool get _canContinue =>
+      !_isSendingCode &&
+      _isValidEmailAddress &&
+      (!_reviewLogin || _reviewPasswordController.text.isNotEmpty) &&
+      (widget.intent == 'login' ||
+          (_firstNameController.text.trim().isNotEmpty &&
+              _lastNameController.text.trim().isNotEmpty &&
+              _phoneController.text.replaceAll(RegExp(r'\D'), '').length >=
+                  10 &&
+              _acceptedTerms));
 
   @override
   void initState() {
@@ -53,6 +71,10 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
   void dispose() {
     _emailController.removeListener(_handleEmailChanged);
     _emailController.dispose();
+    _firstNameController.dispose();
+    _lastNameController.dispose();
+    _phoneController.dispose();
+    _reviewPasswordController.dispose();
     super.dispose();
   }
 
@@ -92,6 +114,20 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
       final email = _email.trim().toLowerCase();
       final isLogin = widget.intent == 'login';
 
+      if (isLogin && _reviewLogin) {
+        final result = await _authService.signInForReview(
+          email: email,
+          password: _reviewPasswordController.text,
+        );
+        await RiderProfileStore.instance.restoreForAccount(
+          email: email,
+          uid: result.uid,
+        );
+        await const CitirideSessionStore().markAuthenticated(email: email);
+        if (mounted) context.go('/home');
+        return;
+      }
+
       if (!isLogin) {
         final exists = await _authService.riderAccountExists(email: email);
         if (!mounted) {
@@ -110,13 +146,8 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
 
       await _authService.startEmailVerification(
         email: email,
-        purpose: isLogin
-            ? CitirideOtpPurpose.login
-            : CitirideOtpPurpose.signup,
+        purpose: isLogin ? CitirideOtpPurpose.login : CitirideOtpPurpose.signup,
       );
-
-      final profile = RiderProfileStore.instance.profile.value;
-      await RiderProfileStore.instance.update(profile.copyWith(email: email));
 
       if (!mounted) {
         return;
@@ -130,7 +161,16 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
         },
       ).toString();
 
-      context.go(route);
+      context.go(
+        route,
+        extra: isLogin
+            ? null
+            : RiderSignupDetails(
+                firstName: _firstNameController.text.trim(),
+                lastName: _lastNameController.text.trim(),
+                phoneNumber: _phoneController.text.trim(),
+              ).toMap(),
+      );
     } on CitirideAuthException catch (error) {
       if (!mounted) {
         return;
@@ -157,7 +197,10 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
           backgroundColor: const Color(0xFF1C1C1C),
           title: const Text(
             'Account already exists',
-            style: TextStyle(color: AppColors.white, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              color: AppColors.white,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           content: const Text(
             'You\'ve already signed up with this email. Log in with a code we\'ll send to your inbox.',
@@ -186,10 +229,7 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
     context.go(
       Uri(
         path: '/enter-number',
-        queryParameters: {
-          'intent': 'login',
-          'email': email,
-        },
+        queryParameters: {'intent': 'login', 'email': email},
       ).toString(),
     );
   }
@@ -226,13 +266,128 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
                       onBack: _goBack,
                     ),
                     SizedBox(height: compact ? 18 : 24),
-                    _EmailAuthInput(
-                      controller: _emailController,
-                      showInvalidFormat: _showInvalidEmail,
-                      onClear: _clearEmail,
-                      onSubmitted: () => unawaited(_goToEnterCode()),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          children: [
+                            if (widget.intent != 'login') ...[
+                              _signupField(
+                                _firstNameController,
+                                'First name',
+                                TextInputType.name,
+                              ),
+                              _signupField(
+                                _lastNameController,
+                                'Last name',
+                                TextInputType.name,
+                              ),
+                              _signupField(
+                                _phoneController,
+                                'Phone number',
+                                TextInputType.phone,
+                              ),
+                            ],
+                            _EmailAuthInput(
+                              controller: _emailController,
+                              showInvalidFormat: _showInvalidEmail,
+                              onClear: _clearEmail,
+                              onSubmitted: () => unawaited(_goToEnterCode()),
+                            ),
+                            if (widget.intent == 'login') ...[
+                              TextButton(
+                                onPressed: _isSendingCode
+                                    ? null
+                                    : () => setState(() {
+                                        _reviewLogin = !_reviewLogin;
+                                        _reviewPasswordController.clear();
+                                      }),
+                                child: Text(
+                                  _reviewLogin
+                                      ? 'Use email verification code'
+                                      : 'Review account sign in',
+                                ),
+                              ),
+                              if (_reviewLogin)
+                                TextField(
+                                  controller: _reviewPasswordController,
+                                  obscureText: true,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  onChanged: (_) => setState(() {}),
+                                  onSubmitted: (_) =>
+                                      unawaited(_goToEnterCode()),
+                                  style: const TextStyle(
+                                    color: AppColors.white,
+                                  ),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Review password',
+                                    labelStyle: TextStyle(
+                                      color: Color(0xFFB3B3B3),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                            if (widget.intent != 'login')
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Checkbox(
+                                    value: _acceptedTerms,
+                                    onChanged: (value) => setState(
+                                      () => _acceptedTerms = value ?? false,
+                                    ),
+                                    activeColor: AppColors.citirideYellow,
+                                  ),
+                                  Expanded(
+                                    child: Wrap(
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        const Text(
+                                          'I have read the ',
+                                          style: TextStyle(
+                                            color: AppColors.white,
+                                          ),
+                                        ),
+                                        TextButton(
+                                          onPressed: () => unawaited(
+                                            launchUrl(
+                                              Uri.parse(
+                                                'https://www.citiride.com.ng/terms-of-use',
+                                              ),
+                                              mode: LaunchMode
+                                                  .externalApplication,
+                                            ),
+                                          ),
+                                          child: const Text('Terms of Service'),
+                                        ),
+                                        const Text(
+                                          ' and ',
+                                          style: TextStyle(
+                                            color: AppColors.white,
+                                          ),
+                                        ),
+                                        TextButton(
+                                          onPressed: () => unawaited(
+                                            launchUrl(
+                                              Uri.parse(
+                                                'https://www.citiride.com.ng/privacy-policy',
+                                              ),
+                                              mode: LaunchMode
+                                                  .externalApplication,
+                                            ),
+                                          ),
+                                          child: const Text('Privacy Policy'),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
-                    const Expanded(child: SizedBox.shrink()),
                     SizedBox(
                       width: double.infinity,
                       height: 48,
@@ -279,13 +434,35 @@ class _EnterNumberScreenState extends State<EnterNumberScreen> {
       ),
     );
   }
+
+  Widget _signupField(
+    TextEditingController controller,
+    String label,
+    TextInputType keyboardType,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextField(
+        key: ValueKey('signup-${label.toLowerCase().replaceAll(' ', '-')}'),
+        controller: controller,
+        keyboardType: keyboardType,
+        textCapitalization: keyboardType == TextInputType.name
+            ? TextCapitalization.words
+            : TextCapitalization.none,
+        onChanged: (_) => setState(() {}),
+        style: const TextStyle(color: AppColors.white),
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: const TextStyle(color: Color(0xFFB3B3B3)),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(28)),
+        ),
+      ),
+    );
+  }
 }
 
 class _EnterNumberHeader extends StatelessWidget {
-  const _EnterNumberHeader({
-    required this.onBack,
-    this.isLogin = false,
-  });
+  const _EnterNumberHeader({required this.onBack, this.isLogin = false});
 
   final VoidCallback onBack;
   final bool isLogin;
@@ -311,10 +488,10 @@ class _EnterNumberHeader extends StatelessWidget {
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'Enter your email',
+              Text(
+                isLogin ? 'Enter your email' : 'Create your account',
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: const TextStyle(
                   color: AppColors.white,
                   fontSize: 20,
                   fontWeight: FontWeight.w600,

@@ -103,6 +103,27 @@ class CitirideOtpClient {
     throw _mapError(response);
   }
 
+  Future<({String token, String uid})> reviewLogin({
+    required String email,
+    required String password,
+  }) async {
+    final response = await _post('/v1/play-review/login', {
+      'role': 'rider',
+      'email': email,
+      'password': password,
+    });
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw _mapError(response);
+    }
+    final body = _decodeMap(response.body);
+    final token = (body['firebaseCustomToken'] as String?)?.trim();
+    final uid = (body['uid'] as String?)?.trim();
+    if (token == null || token.isEmpty || uid == null || uid.isEmpty) {
+      throw const CitirideAuthException('Sign-in is temporarily unavailable.');
+    }
+    return (token: token, uid: uid);
+  }
+
   /// Sent after wallet passcode enrollment completes.
   Future<void> congratulateWalletCreated({
     required String email,
@@ -123,7 +144,9 @@ class CitirideOtpClient {
   /// Best-effort trigger for the server-side Expo Push fan-out. It never
   /// blocks creating the Firestore ride when a push service is unavailable.
   Future<void> notifyDriversOfRideRequest({required String rideId}) async {
-    if (!hasConfiguredBaseUrl || rideId.trim().isEmpty || Firebase.apps.isEmpty) {
+    if (!hasConfiguredBaseUrl ||
+        rideId.trim().isEmpty ||
+        Firebase.apps.isEmpty) {
       return;
     }
     try {
